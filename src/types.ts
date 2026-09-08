@@ -41,12 +41,18 @@ export interface SimParams {
   worldWidth: number;
   /** Высота мира (совпадает с высотой canvas) */
   worldHeight: number;
-  /** Начальное количество мирных клеток (aggression 0) */
+  /** Начальное количество мирных клеток */
   initialPeacefulCount: number;
-  /** Начальное количество защитников (aggression 50) */
+  /** Начальное количество защитников */
   initialProtectorCount: number;
-  /** Начальное количество агрессоров (aggression 85) */
+  /** Начальное количество агрессоров */
   initialAggressorCount: number;
+  /** Начальная агрессия мирных клеток при создании */
+  initialPeacefulAggression: number;
+  /** Начальная агрессия защитников при создании */
+  initialProtectorAggression: number;
+  /** Начальная агрессия агрессоров при создании */
+  initialAggressorAggression: number;
 
   // ─── Энергия ───
   /** Базовый расход энергии за такт (метаболизм) */

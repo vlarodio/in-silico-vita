@@ -4,6 +4,8 @@ import { createCellStore, spawnCells, killRandomCells } from "./cellstore";
 import { createResourceGrid } from "./resources";
 import { startLoop } from "./engine";
 import { createControls } from "./ui";
+import { createParamsModal } from "./params-modal";
+import { loadStoredParams } from "./params-storage";
 
 /**
  * Точка входа пакета.
@@ -18,7 +20,9 @@ export function createSimulation(
   container: HTMLElement,
   options?: Partial<SimParams>,
 ): SimState {
-  const params: SimParams = { ...DEFAULT_PARAMS, ...options };
+  const params: SimParams = { ...DEFAULT_PARAMS };
+  loadStoredParams(params);
+  Object.assign(params, options);
   const cells = createCellStore(params.maxCellCount);
   const resources = createResourceGrid(
     params.resourceGridWidth,
@@ -64,32 +68,33 @@ export function createSimulation(
   syncStatsWidth();
   new ResizeObserver(syncStatsWidth).observe(canvas);
 
+  const modal = createParamsModal(container, state);
+
   const controls = createControls(
     container, state,
     (peaceful, protector, aggressor) => {
       // Start
+      state.params.initialPeacefulCount = peaceful;
+      state.params.initialProtectorCount = protector;
+      state.params.initialAggressorCount = aggressor;
       state.running = false;
       state.paused = false;
       state.tick = 0;
       killRandomCells(cells, cells.count);
-      spawnCells(cells, peaceful, 0, params);
-      spawnCells(cells, protector, 50, params);
-      spawnCells(cells, aggressor, 85, params);
+      spawnInitial(cells, state.params);
       state.resetRequested = true;
       state.running = true;
     },
     () => {
-      // Stop: сброс на значения по умолчанию
+      // Stop: пересоздаёт популяцию с текущими параметрами
       state.running = false;
       state.paused = false;
       state.tick = 0;
       killRandomCells(cells, cells.count);
-      spawnInitial(cells, DEFAULT_PARAMS);
-      state.params.initialPeacefulCount = DEFAULT_PARAMS.initialPeacefulCount;
-      state.params.initialProtectorCount = DEFAULT_PARAMS.initialProtectorCount;
-      state.params.initialAggressorCount = DEFAULT_PARAMS.initialAggressorCount;
+      spawnInitial(cells, state.params);
       state.resetRequested = true;
     },
+    () => modal.open(),
   );
 
   startLoop(state, ctx, statsCanvas, statsCtx,
@@ -100,7 +105,7 @@ export function createSimulation(
 
 /** Заполняет хранилище начальной популяцией согласно params */
 function spawnInitial(cells: ReturnType<typeof createCellStore>, params: SimParams): void {
-  spawnCells(cells, params.initialPeacefulCount, 0, params);
-  spawnCells(cells, params.initialProtectorCount, 50, params);
-  spawnCells(cells, params.initialAggressorCount, 85, params);
+  spawnCells(cells, params.initialPeacefulCount, params.initialPeacefulAggression, params);
+  spawnCells(cells, params.initialProtectorCount, params.initialProtectorAggression, params);
+  spawnCells(cells, params.initialAggressorCount, params.initialAggressorAggression, params);
 }

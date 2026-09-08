@@ -44,6 +44,7 @@ export function createControls(
   state: SimState,
   onStart: (peaceful: number, protector: number, aggressor: number) => void,
   onStop: () => void,
+  onOpenParams: () => void,
 ): Controls {
   const panel = document.createElement("div");
   panel.setAttribute("style", PANEL_STYLE);
@@ -73,6 +74,12 @@ export function createControls(
   panel.appendChild(labeledInput(peacefulInput, "Зелёные", "#4c4"));
   panel.appendChild(labeledInput(protectorInput, "Синие", "#44c"));
   panel.appendChild(labeledInput(aggressorInput, "Красные", "#c44"));
+
+  // Стартовые параметры (модальное окно)
+  const paramsBtn = document.createElement("button");
+  paramsBtn.textContent = "Стартовые параметры";
+  paramsBtn.setAttribute("style", BUTTON_STYLE);
+  panel.appendChild(paramsBtn);
 
   // Apply
   const applyBtn = document.createElement("button");
@@ -112,6 +119,8 @@ export function createControls(
     state.paused = false;
   };
 
+  paramsBtn.onclick = () => onOpenParams();
+
   let wasActive = false;
   let lastPeaceful = -1, lastProtector = -1, lastAggressor = -1;
 
@@ -127,6 +136,7 @@ export function createControls(
         aggressorInput.disabled = active;
         pauseBtn.disabled = !active;
         applyBtn.disabled = active;
+        paramsBtn.disabled = active;
       }
 
       if (active) {

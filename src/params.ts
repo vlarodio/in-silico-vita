@@ -10,6 +10,9 @@ export const DEFAULT_PARAMS: SimParams = {
   initialPeacefulCount: 500,
   initialProtectorCount: 0,
   initialAggressorCount: 0,
+  initialPeacefulAggression: 0,
+  initialProtectorAggression: 50,
+  initialAggressorAggression: 85,
 
   // ─── Энергия ───
   energyCost: 1,
