@@ -58,24 +58,41 @@ export function createParamsModal(
 
       const input = document.createElement("input");
       input.type = "number";
-      input.step = def.aggression ? "1" : "any";
-      if (def.aggression) {
-        input.min = "0";
-        input.max = "100";
-      }
+      input.step = def.step != null ? String(def.step) : "any";
+      if (def.min != null) input.min = String(def.min);
+      if (def.max != null) input.max = String(def.max);
 
       const defSpan = document.createElement("span");
       defSpan.className = "pm-default";
       defSpan.hidden = true;
 
+      const applyValue = (raw: number): void => {
+        let v = raw;
+        if (def.max != null && v > def.max) v = def.max;
+        if (def.min != null && v < def.min) v = def.min;
+        if (v !== raw) input.value = String(v);
+        state.params[key] = v;
+        saveStoredParams(state.params);
+        const defDefault = DEFAULT_PARAMS[key];
+        defSpan.textContent = `default: ${defDefault}`;
+        defSpan.hidden = v === defDefault;
+      };
+
+      // oninput: не даём превысить max (не мешает набору числа с нуля)
       input.addEventListener("input", () => {
         const num = input.valueAsNumber;
         if (!Number.isFinite(num)) return;
-        state.params[key] = num;
-        saveStoredParams(state.params);
-        const def = DEFAULT_PARAMS[key];
-        defSpan.textContent = `default: ${def}`;
-        defSpan.hidden = num === def;
+        let v = num;
+        if (def.max != null && v > def.max) v = def.max;
+        if (v !== num) input.value = String(v);
+        applyValue(v);
+      });
+
+      // onchange (потеря фокуса/Enter)
+      input.addEventListener("change", () => {
+        const num = input.valueAsNumber;
+        if (!Number.isFinite(num)) return;
+        applyValue(num);
       });
 
       field.appendChild(name);

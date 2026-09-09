@@ -3,10 +3,10 @@ import { STORED_KEYS, type EditableKey } from "./params-defs";
 
 export const STORAGE_KEY = "in-silico-vita:params";
 
-/** Содержимое localStorage: версия + все редактируемые параметры */
-export type StoredStartParams = Record<EditableKey, number> & { version: 1 };
+/** Содержимое localStorage: все редактируемые параметры */
+export type StoredStartParams = Record<EditableKey, number>;
 
-/** Применяет сохранённые параметры из localStorage к params (если версия совпадает) */
+/** Применяет сохранённые параметры из localStorage к params (по ключам) */
 export function loadStoredParams(params: SimParams): void {
   let raw: string | null = null;
   try {
@@ -23,7 +23,6 @@ export function loadStoredParams(params: SimParams): void {
   }
   if (typeof stored !== "object" || stored === null) return;
   const data = stored as Record<string, unknown>;
-  if (data.version !== 1) return;
   for (const key of STORED_KEYS) {
     if (typeof data[key] === "number") {
       params[key] = data[key];
@@ -31,9 +30,9 @@ export function loadStoredParams(params: SimParams): void {
   }
 }
 
-/** Записывает текущие редактируемые параметры в localStorage */
+/** Записывает текущие редактируемые параметры в localStorage полным набором */
 export function saveStoredParams(params: SimParams): void {
-  const data: Record<string, number> = { version: 1 };
+  const data: Record<string, number> = {};
   for (const key of STORED_KEYS) {
     data[key] = params[key];
   }

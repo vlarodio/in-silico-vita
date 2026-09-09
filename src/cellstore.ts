@@ -13,6 +13,7 @@ export function createCellStore(capacity: number): CellStore {
     energy: new Float64Array(capacity),
     age: new Uint32Array(capacity),
     alive: new Uint8Array(capacity),
+    taxCooldown: new Uint16Array(capacity),
     capacity,
     count: 0,
   };
@@ -29,7 +30,11 @@ export function spawnCells(
   aggression: number,
   params: SimParams,
 ): void {
-  const limit = Math.min(count, store.capacity - store.count);
+  let free = store.capacity - store.count;
+  if (params.maxPopulation > 0) {
+    free = Math.min(free, params.maxPopulation - store.count);
+  }
+  const limit = Math.max(0, Math.min(count, free));
   for (let i = 0; i < limit; i++) {
     const idx = store.count;
     store.x[idx] = Math.random() * params.worldWidth;
@@ -38,6 +43,7 @@ export function spawnCells(
     store.energy[idx] = params.initialEnergy;
     store.age[idx] = 0;
     store.alive[idx] = 1;
+    store.taxCooldown[idx] = 0;
     store.count++;
   }
 }
@@ -57,6 +63,7 @@ export function killCell(store: CellStore, idx: number): void {
     store.energy[idx] = store.energy[last];
     store.age[idx] = store.age[last];
     store.alive[idx] = 1;
+    store.taxCooldown[idx] = store.taxCooldown[last];
   }
   store.alive[last] = 0;
   store.count--;

@@ -6,7 +6,7 @@ import { killCell } from "./cellstore";
 /**
  * Один такт метаболизма для всех живых клеток:
  *   1. Вычитает energyCost (базовый обмен)
- *   2. Пытается потребить envBaseEnergy * efficiency(aggression) из ресурсной сетки
+ *   2. Пытается потребить envBaseEnergy * efficiency(aggression) / 100 из ресурсной сетки
  *   3. Увеличивает возраст на 1
  *   4. Клетки с энергией ≤ 0 убиваются (swap-with-last)
  */
@@ -23,7 +23,7 @@ export function metabolize(
     cells.energy[i] -= energyCost;
 
     const eff = efficiency(cells.aggression[i], params);
-    const desired = envBaseEnergy * eff;
+    const desired = envBaseEnergy * eff / 100;
     const got = consume(resources, cells.x[i], cells.y[i], desired, worldWidth, worldHeight);
     cells.energy[i] += got;
 

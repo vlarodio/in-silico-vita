@@ -37,14 +37,15 @@ export function moveCells(
       const food = findRichestResourceCell(cells.x[i], cells.y[i], resources, params);
       if (food) { tx = food.cx; ty = food.cy; }
     } else if (agg <= params.protectorMax && grid) {
-      // Синий: приоритет 1) агрессор → 2) мирный → 3) еда
+      // Синий: приоритет 1) агрессор → 2) мирный (кроме «невидимых») → 3) еда
       const aggro = findNearestCellByPredicate(cells, grid, i,
-        (a) => a > params.protectorMax, params);
+        (idx) => cells.aggression[idx] > params.protectorMax, params);
       if (aggro !== -1) {
         tx = cells.x[aggro]; ty = cells.y[aggro];
       } else {
         const peaceful = findNearestCellByPredicate(cells, grid, i,
-          (a) => a <= params.peacefulMax, params);
+          (idx) => cells.aggression[idx] <= params.peacefulMax && cells.taxCooldown[idx] === 0,
+          params);
         if (peaceful !== -1) {
           tx = cells.x[peaceful]; ty = cells.y[peaceful];
         } else {
@@ -55,7 +56,7 @@ export function moveCells(
     } else if (grid) {
       // Красный: приоритет 1) мирный → 2) еда, синих игнорирует
       const peaceful = findNearestCellByPredicate(cells, grid, i,
-        (a) => a <= params.peacefulMax, params);
+        (idx) => cells.aggression[idx] <= params.peacefulMax, params);
       if (peaceful !== -1) {
         tx = cells.x[peaceful]; ty = cells.y[peaceful];
       } else {
@@ -86,7 +87,7 @@ function findNearestCellByPredicate(
   cells: CellStore,
   grid: Map<number, number[]>,
   idx: number,
-  predicate: (aggression: number) => boolean,
+  predicate: (index: number) => boolean,
   params: SimParams,
 ): number {
   const cellSize = Math.max(params.attackRadius, params.taxRadius);
@@ -97,7 +98,7 @@ function findNearestCellByPredicate(
 
   // Перебор соседей: фильтр по предикату, выбор ближайшего
   for (const ni of neighbors) {
-    if (!predicate(cells.aggression[ni])) continue;
+    if (!predicate(ni)) continue;
     const d = toroidalDist(
       cells.x[idx], cells.y[idx],
       cells.x[ni], cells.y[ni],

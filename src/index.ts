@@ -23,7 +23,7 @@ export function createSimulation(
   const params: SimParams = { ...DEFAULT_PARAMS };
   loadStoredParams(params);
   Object.assign(params, options);
-  const cells = createCellStore(params.maxCellCount);
+  let cells = createCellStore(effectiveCapacity(params));
   const resources = createResourceGrid(
     params.resourceGridWidth,
     params.resourceGridHeight,
@@ -70,6 +70,18 @@ export function createSimulation(
 
   const modal = createParamsModal(container, state);
 
+  // Пересоздаёт популяцию: при изменении лимита хранилище выделяется заново
+  const applyPopulation = () => {
+    const cap = effectiveCapacity(state.params);
+    if (cells.capacity !== cap) {
+      cells = createCellStore(cap);
+      state.cells = cells;
+    }
+    killRandomCells(cells, cells.count);
+    spawnInitial(cells, state.params);
+    state.resetRequested = true;
+  };
+
   const controls = createControls(
     container, state,
     (peaceful, protector, aggressor) => {
@@ -80,9 +92,7 @@ export function createSimulation(
       state.running = false;
       state.paused = false;
       state.tick = 0;
-      killRandomCells(cells, cells.count);
-      spawnInitial(cells, state.params);
-      state.resetRequested = true;
+      applyPopulation();
       state.running = true;
     },
     () => {
@@ -90,9 +100,7 @@ export function createSimulation(
       state.running = false;
       state.paused = false;
       state.tick = 0;
-      killRandomCells(cells, cells.count);
-      spawnInitial(cells, state.params);
-      state.resetRequested = true;
+      applyPopulation();
     },
     () => modal.open(),
   );
@@ -108,4 +116,9 @@ function spawnInitial(cells: ReturnType<typeof createCellStore>, params: SimPara
   spawnCells(cells, params.initialPeacefulCount, params.initialPeacefulAggression, params);
   spawnCells(cells, params.initialProtectorCount, params.initialProtectorAggression, params);
   spawnCells(cells, params.initialAggressorCount, params.initialAggressorAggression, params);
+}
+
+/** Ёмкость хранилища: покрывает и API-параметр, и заданный лимит */
+function effectiveCapacity(params: SimParams): number {
+  return Math.max(params.maxCellCount, params.maxPopulation);
 }

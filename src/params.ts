@@ -23,9 +23,9 @@ export const DEFAULT_PARAMS: SimParams = {
   // ─── Пороги и эффективности ───
   peacefulMax: 30,
   protectorMax: 70,
-  peacefulEfficiency: 1.0,
-  protectorEfficiency: 0.8,
-  aggressorEfficiency: 0.4,
+  peacefulEfficiency: 100,
+  protectorEfficiency: 80,
+  aggressorEfficiency: 40,
 
   // ─── Ресурсная сетка ───
   resourceGridWidth: 64,
@@ -44,7 +44,8 @@ export const DEFAULT_PARAMS: SimParams = {
 
   // ─── Взаимодействия ───
   taxRadius: 4,
-  taxRate: 0.1,
+  taxRate: 10,
+  taxCooldown: 60,
   attackRadius: 4,
 
   // ─── Награды за убийство ───
@@ -55,6 +56,9 @@ export const DEFAULT_PARAMS: SimParams = {
   infectionInterval: 0,
   infectionDelta: 50,
   infectionCount: 3,
+
+  // ─── Лимит клеток ───
+  maxPopulation: 3000,
 
   // ─── Хранилище ───
   maxCellCount: 3000,

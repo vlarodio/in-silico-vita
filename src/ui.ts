@@ -91,10 +91,20 @@ export function createControls(
 
   // --- handlers ---
 
+  // Верхняя граница счётчиков следует за лимитом клеток (maxPopulation)
+  const syncCountMax = () => {
+    const max = String(state.params.maxPopulation);
+    peacefulInput.max = max;
+    protectorInput.max = max;
+    aggressorInput.max = max;
+  };
+  syncCountMax();
+
   startStopBtn.onclick = () => {
     if (state.running) {
       onStop();
     } else {
+      syncCountMax();
       onStart(
         parseInt(peacefulInput.value) || 0,
         parseInt(protectorInput.value) || 0,
@@ -109,6 +119,7 @@ export function createControls(
   };
 
   applyBtn.onclick = () => {
+    syncCountMax();
     onStart(
       parseInt(peacefulInput.value) || 0,
       parseInt(protectorInput.value) || 0,
