@@ -1,6 +1,7 @@
 import type { CellStore, ResourceGrid, SimParams } from "./types";
 import { wrap } from "./types";
 import { buildSpatialGrid, findNeighbors, toroidalDist } from "./grid";
+import { gene } from "./genes";
 
 /** Вес хемотаксиса: 30% к цели, 70% случайно */
 const CHEMOTAXIS_BIAS = 0.3;
@@ -26,7 +27,7 @@ export function moveCells(
   // случайное направление с направлением на цель, делаем шаг.
   for (let i = 0; i < cells.count; i++) {
     if (!cells.alive[i]) continue;
-    const agg = cells.aggression[i];
+    const agg = gene(cells, i, "aggression");
 
     let angle = Math.random() * Math.PI * 2;
     let tx: number | null = null;
@@ -39,12 +40,12 @@ export function moveCells(
     } else if (agg <= params.protectorMax && grid) {
       // Синий: приоритет 1) агрессор → 2) мирный (кроме «невидимых») → 3) еда
       const aggro = findNearestCellByPredicate(cells, grid, i,
-        (idx) => cells.aggression[idx] > params.protectorMax, params);
+        (idx) => gene(cells, idx, "aggression") > params.protectorMax, params);
       if (aggro !== -1) {
         tx = cells.x[aggro]; ty = cells.y[aggro];
       } else {
         const peaceful = findNearestCellByPredicate(cells, grid, i,
-          (idx) => cells.aggression[idx] <= params.peacefulMax && cells.taxCooldown[idx] === 0,
+          (idx) => gene(cells, idx, "aggression") <= params.peacefulMax && cells.taxCooldown[idx] === 0,
           params);
         if (peaceful !== -1) {
           tx = cells.x[peaceful]; ty = cells.y[peaceful];
@@ -56,7 +57,7 @@ export function moveCells(
     } else if (grid) {
       // Красный: приоритет 1) мирный → 2) еда, синих игнорирует
       const peaceful = findNearestCellByPredicate(cells, grid, i,
-        (idx) => cells.aggression[idx] <= params.peacefulMax, params);
+        (idx) => gene(cells, idx, "aggression") <= params.peacefulMax, params);
       if (peaceful !== -1) {
         tx = cells.x[peaceful]; ty = cells.y[peaceful];
       } else {

@@ -1,6 +1,7 @@
 import type { CellStore, SimParams } from "./types";
 import { killCell } from "./cellstore";
 import { buildSpatialGrid, findNeighbors, toroidalDist } from "./grid";
+import { GENES, gene, setGene, type GeneDef } from "./genes";
 
 /**
  * Обрабатывает взаимодействия между клетками: налог и атаки.
@@ -32,7 +33,7 @@ export function handleInteractions(
 
   for (let i = 0; i < cells.count; i++) {
     if (!cells.alive[i]) continue;
-    const agg = cells.aggression[i];
+    const agg = gene(cells, i, "aggression");
 
     if (agg <= peacefulMax) {
       // Мирная: в «простое» после налога — не платит
@@ -69,7 +70,7 @@ export function handleInteractions(
         (a) => a <= protectorMax,
       );
       if (target !== -1) {
-        const targetAgg = cells.aggression[target];
+        const targetAgg = gene(cells, target, "aggression");
         if (targetAgg <= peacefulMax) {
           // Мирный — мгновенное убийство
           const reward = cells.energy[target] * killAggressorReward / 100;
@@ -89,12 +90,12 @@ export function handleInteractions(
 /**
  * Деление клеток.
  * Клетка делится, если energy ≥ energyDiv и age ≥ minDivisionAge.
- * Энергия делится пополам. Дочерняя aggression = родительская + мутация
- * (нормальное распределение N(0, σ), обрезка в [0, 100]).
+ * Энергия делится пополам. Каждый ген потомка = родительский + мутация
+ * (нормальное распределение N(0, σ), обрезка в границы гена).
  * Новая клетка появляется в той же точке, возраст 0.
  */
 export function divideCells(cells: CellStore, params: SimParams): void {
-  const { energyDiv, minDivisionAge, mutationSigma } = params;
+  const { energyDiv, minDivisionAge } = params;
   const limit = cells.count; // итерируем только тех, кто был до делений
   const cap = params.maxPopulation > 0
     ? Math.min(params.maxPopulation, cells.capacity)
@@ -111,7 +112,10 @@ export function divideCells(cells: CellStore, params: SimParams): void {
     cells.energy[i] /= 2;
     cells.energy[idx] = cells.energy[i];
     cells.age[idx] = 0;
-    cells.aggression[idx] = mutateAggression(cells.aggression[i], mutationSigma);
+    for (const def of GENES) {
+      const sigma = params[def.sigmaParam];
+      setGene(cells, idx, def.id, mutateGene(gene(cells, i, def.id), def, sigma));
+    }
     cells.taxCooldown[idx] = 0;
     cells.alive[idx] = 1;
     cells.count++;
@@ -138,7 +142,7 @@ function findNearest(
   let bestDist = Infinity;
 
   for (const ni of neighbors) {
-    if (!predicate(cells.aggression[ni])) continue;
+    if (!predicate(gene(cells, ni, "aggression"))) continue;
     const d = toroidalDist(
       cells.x[cellIdx], cells.y[cellIdx],
       cells.x[ni], cells.y[ni],
@@ -179,16 +183,16 @@ function resolveFight(
 }
 
 /**
- * Мутация агрессивности: normal(0, sigma), округление, обрезка в [0, 100].
+ * Мутация гена: normal(0, sigma), округление, обрезка в границы гена.
  * Использует метод Бокса–Мюллера.
  */
-function mutateAggression(parent: number, sigma: number): number {
+function mutateGene(parent: number, def: GeneDef, sigma: number): number {
   let u = 0, v = 0;
   while (u === 0) u = Math.random();
   while (v === 0) v = Math.random();
   const z = Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
   let child = parent + Math.round(z * sigma);
-  if (child < 0) child = 0;
-  if (child > 100) child = 100;
+  if (child < def.min) child = def.min;
+  if (child > def.max) child = def.max;
   return child;
 }

@@ -21,8 +21,11 @@ export interface ResourceGrid {
 export interface CellStore {
   x: Float64Array;
   y: Float64Array;
-  /** Ген агрессивности, целое число 0..100 */
-  aggression: Uint8Array;
+  /**
+   * Блок наследуемых генов: capacity * GENE_COUNT значений, cell-major.
+   * Доступ — через gene()/setGene() из genes.ts.
+   */
+  genes: Uint8Array;
   /** Текущий запас энергии */
   energy: Float64Array;
   /** Возраст в тактах */
@@ -99,8 +102,8 @@ export interface SimParams {
   energyDiv: number;
   /** Минимальный возраст для деления (в тактах) */
   minDivisionAge: number;
-  /** Стандартное отклонение мутации агрессивности (в единицах 0..100) */
-  mutationSigma: number;
+  /** Стандартное отклонение мутации гена агрессивности (в единицах 0..100) */
+  aggressionSigma: number;
 
   // ─── Взаимодействия ───
   /** Радиус сбора налога: мирная и защитник должны соприкоснуться */

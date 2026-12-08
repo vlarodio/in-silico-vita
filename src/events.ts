@@ -1,4 +1,5 @@
 import type { CellStore, SimParams } from "./types";
+import { gene, setGene } from "./genes";
 
 /**
  * Внешние возмущения — «инфекции».
@@ -16,8 +17,6 @@ export function applyInfections(
 
   for (let i = 0; i < params.infectionCount && cells.count > 0; i++) {
     const idx = Math.floor(Math.random() * cells.count);
-    let va = cells.aggression[idx] + params.infectionDelta;
-    if (va > 100) va = 100;
-    cells.aggression[idx] = va;
+    setGene(cells, idx, "aggression", gene(cells, idx, "aggression") + params.infectionDelta);
   }
 }

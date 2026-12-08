@@ -58,7 +58,7 @@ src/
 ```
 x:        Float64Array[capacity]   — координата X
 y:        Float64Array[capacity]   — координата Y
-aggression: Uint8Array[capacity]   — ген агрессивности 0..100
+genes:    Uint8Array[capacity × GENE_COUNT] — блок наследуемых генов (cell-major, доступ через gene()/setGene(); реестр — genes.ts)
 energy:   Float64Array[capacity]   — запас энергии
 age:      Uint32Array[capacity]    — возраст в тактах
 alive:    Uint8Array[capacity]     — 1 жива, 0 мертва
@@ -134,7 +134,7 @@ E ≥ 410 (0.8 × 512), age ≥ 20. Энергия пополам. Дочерн�
 | aggressorEfficiency | 40 | КПД питания агрессоров (%) |
 | energyDiv | 410 | Порог энергии для деления |
 | minDivisionAge | 20 | Мин. возраст для деления |
-| mutationSigma | 5 | σ мутации агрессивности |
+| aggressionSigma | 5 | σ мутации гена агрессивности |
 | resourceGridWidth × Height | 64 × 48 | Размер ресурсной сетки |
 | resourceRegenRate | 4 | Скорость регена |
 | resourceK | 256 | Максимум ресурса в ячейке |

@@ -1,4 +1,5 @@
 import type { CellStore, SimParams } from "./types";
+import { GENE_COUNT, setGene } from "./genes";
 
 /**
  * Создаёт пустое хранилище клеток.
@@ -9,7 +10,7 @@ export function createCellStore(capacity: number): CellStore {
   return {
     x: new Float64Array(capacity),
     y: new Float64Array(capacity),
-    aggression: new Uint8Array(capacity),
+    genes: new Uint8Array(capacity * GENE_COUNT),
     energy: new Float64Array(capacity),
     age: new Uint32Array(capacity),
     alive: new Uint8Array(capacity),
@@ -39,7 +40,7 @@ export function spawnCells(
     const idx = store.count;
     store.x[idx] = Math.random() * params.worldWidth;
     store.y[idx] = Math.random() * params.worldHeight;
-    store.aggression[idx] = aggression;
+    setGene(store, idx, "aggression", aggression);
     store.energy[idx] = params.initialEnergy;
     store.age[idx] = 0;
     store.alive[idx] = 1;
@@ -59,7 +60,7 @@ export function killCell(store: CellStore, idx: number): void {
   if (idx !== last) {
     store.x[idx] = store.x[last];
     store.y[idx] = store.y[last];
-    store.aggression[idx] = store.aggression[last];
+    store.genes.copyWithin(idx * GENE_COUNT, last * GENE_COUNT, (last + 1) * GENE_COUNT);
     store.energy[idx] = store.energy[last];
     store.age[idx] = store.age[last];
     store.alive[idx] = 1;

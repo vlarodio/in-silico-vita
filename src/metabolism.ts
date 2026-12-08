@@ -2,6 +2,7 @@ import type { CellStore, ResourceGrid, SimParams } from "./types";
 import { efficiency } from "./types";
 import { consume } from "./resources";
 import { killCell } from "./cellstore";
+import { gene } from "./genes";
 
 /**
  * Один такт метаболизма для всех живых клеток:
@@ -22,7 +23,7 @@ export function metabolize(
 
     cells.energy[i] -= energyCost;
 
-    const eff = efficiency(cells.aggression[i], params);
+    const eff = efficiency(gene(cells, i, "aggression"), params);
     const desired = envBaseEnergy * eff / 100;
     const got = consume(resources, cells.x[i], cells.y[i], desired, worldWidth, worldHeight);
     cells.energy[i] += got;

@@ -1,4 +1,5 @@
 import type { SimState } from "./types";
+import { gene } from "./genes";
 
 const MAX_LENGTH = 400;
 
@@ -26,7 +27,7 @@ export function collectStats(history: StatsHistory, state: SimState): void {
 
   for (let i = 0; i < cells.count; i++) {
     if (!cells.alive[i]) continue;
-    const agg = cells.aggression[i];
+    const agg = gene(cells, i, "aggression");
     totalAgg += agg;
     if (agg <= params.peacefulMax) peaceful++;
     else if (agg <= params.protectorMax) protector++;

@@ -1,4 +1,5 @@
 import type { ResourceGrid, SimState } from "./types";
+import { gene } from "./genes";
 
 /** Радиус кружка клетки в пикселях */
 const CELL_RADIUS = 2;
@@ -27,7 +28,7 @@ export function render(
   const { peacefulMax, protectorMax } = state.params;
   for (let i = 0; i < cells.count; i++) {
     if (!cells.alive[i]) continue;
-    const agg = cells.aggression[i];
+    const agg = gene(cells, i, "aggression");
     if (agg <= peacefulMax) {
       ctx.fillStyle = "hsl(120, 70%, 50%)";       // зелёный — мирная
     } else if (agg <= protectorMax) {
