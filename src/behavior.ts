@@ -1,5 +1,5 @@
 import type { CellStore, SimParams } from "./types";
-import { killCell } from "./cellstore";
+import { compactAlive, markDead } from "./cellstore";
 import { buildSpatialGrid, findNeighbors, toroidalDist } from "./grid";
 import { GENES, gene, setGene, type GeneDef } from "./genes";
 
@@ -59,9 +59,7 @@ export function handleInteractions(
         (a) => a > protectorMax,
       );
       if (target !== -1) {
-        const attackerWon = resolveFight(cells, i, target, killProtectorReward, killAggressorReward);
-        if (!attackerWon) { i--; continue; }
-        if (target <= i) i--;
+        resolveFight(cells, i, target, killProtectorReward, killAggressorReward);
       }
     } else {
       // Агрессор: атакует ближайшего мирного или защитника
@@ -75,16 +73,16 @@ export function handleInteractions(
           // Мирный — мгновенное убийство
           const reward = cells.energy[target] * killAggressorReward / 100;
           cells.energy[i] += reward;
-          killCell(cells, target);
+          markDead(cells, target);
         } else {
           // Защитник — бой по энергии
-          const attackerWon = resolveFight(cells, i, target, killAggressorReward, killProtectorReward);
-          if (!attackerWon) { i--; continue; }
+          resolveFight(cells, i, target, killAggressorReward, killProtectorReward);
         }
-        if (target <= i) i--;
       }
     }
   }
+
+  compactAlive(cells);
 }
 
 /**
@@ -162,7 +160,7 @@ function findNearest(
  * проигрывает тот, у кого энергия меньше.
  * При равенстве побеждает атакующий.
  * Победитель получает процент от энергии проигравшего,
- * проигравший умирает. Возвращает true если атакующий выжил.
+ * проигравший помечается мёртвым (alive = 0).
  */
 function resolveFight(
   cells: CellStore,
@@ -170,15 +168,13 @@ function resolveFight(
   targetIdx: number,
   attackerRewardPct: number,
   targetRewardPct: number,
-): boolean {
+): void {
   if (cells.energy[attackerIdx] >= cells.energy[targetIdx]) {
     cells.energy[attackerIdx] += cells.energy[targetIdx] * attackerRewardPct / 100;
-    killCell(cells, targetIdx);
-    return true;
+    markDead(cells, targetIdx);
   } else {
     cells.energy[targetIdx] += cells.energy[attackerIdx] * targetRewardPct / 100;
-    killCell(cells, attackerIdx);
-    return false;
+    markDead(cells, attackerIdx);
   }
 }
 

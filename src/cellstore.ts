@@ -50,6 +50,28 @@ export function spawnCells(
 }
 
 /**
+ * Копирует все поля живой клетки из слота src в слот dst,
+ * помечая dst как живую.
+ */
+function copyLiveCell(store: CellStore, dst: number, src: number): void {
+  store.x[dst] = store.x[src];
+  store.y[dst] = store.y[src];
+  store.genes.copyWithin(dst * GENE_COUNT, src * GENE_COUNT, (src + 1) * GENE_COUNT);
+  store.energy[dst] = store.energy[src];
+  store.age[dst] = store.age[src];
+  store.taxCooldown[dst] = store.taxCooldown[src];
+  store.alive[dst] = 1;
+}
+
+/**
+ * Помечает клетку мёртвой без удаления из массива.
+ * Используется при отложенном удалении до вызова compactAlive.
+ */
+export function markDead(store: CellStore, idx: number): void {
+  store.alive[idx] = 0;
+}
+
+/**
  * Убивает клетку по индексу.
  * Мёртвая клетка меняется местами с последней живой в диапазоне [0..count),
  * и count уменьшается на 1. Активный диапазон остаётся непрерывным.
@@ -58,16 +80,29 @@ export function killCell(store: CellStore, idx: number): void {
   if (idx >= store.count || store.alive[idx] === 0) return;
   const last = store.count - 1;
   if (idx !== last) {
-    store.x[idx] = store.x[last];
-    store.y[idx] = store.y[last];
-    store.genes.copyWithin(idx * GENE_COUNT, last * GENE_COUNT, (last + 1) * GENE_COUNT);
-    store.energy[idx] = store.energy[last];
-    store.age[idx] = store.age[last];
-    store.alive[idx] = 1;
-    store.taxCooldown[idx] = store.taxCooldown[last];
+    copyLiveCell(store, idx, last);
   }
-  store.alive[last] = 0;
+  markDead(store, last);
   store.count--;
+}
+
+/**
+ * Уплотняет живые клетки в начало хранилища, сохраняя их порядок.
+ * Слоты с alive = 0 удаляются, флаги alive в хвосте сбрасываются, count обновляется.
+ */
+export function compactAlive(store: CellStore): void {
+  let write = 0;
+  for (let i = 0; i < store.count; i++) {
+    if (store.alive[i] === 0) continue;
+    if (write !== i) {
+      copyLiveCell(store, write, i);
+    }
+    write++;
+  }
+  for (let i = write; i < store.count; i++) {
+    markDead(store, i);
+  }
+  store.count = write;
 }
 
 /**
