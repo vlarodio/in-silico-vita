@@ -1,5 +1,6 @@
 import type { SimParams } from "./types";
 import { STORED_KEYS, type EditableKey } from "./params-defs";
+import { isValidSeed } from "./seeded-random";
 
 export const STORAGE_KEY = "in-silico-vita:params";
 
@@ -24,9 +25,9 @@ export function loadStoredParams(params: SimParams): void {
   if (typeof stored !== "object" || stored === null) return;
   const data = stored as Record<string, unknown>;
   for (const key of STORED_KEYS) {
-    if (typeof data[key] === "number") {
-      params[key] = data[key];
-    }
+    if (typeof data[key] !== "number") continue;
+    if (key === "seed" && !isValidSeed(data[key])) continue;
+    params[key] = data[key];
   }
 }
 

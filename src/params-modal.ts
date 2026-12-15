@@ -3,6 +3,7 @@ import { DEFAULT_PARAMS } from "./params";
 import { PARAM_DEFS, PARAM_GROUPS, type EditableKey } from "./params-defs";
 import { STORAGE_KEY, saveStoredParams } from "./params-storage";
 import { PARAMS_MODAL_CSS, PARAMS_MODAL_STYLE_ID } from "./params-modal.css";
+import { isValidSeed } from "./seeded-random";
 
 export interface ParamsModal {
   open(): void;
@@ -66,7 +67,12 @@ export function createParamsModal(
       defSpan.className = "pm-default";
       defSpan.hidden = true;
 
+      const isSeed = key === "seed";
       const applyValue = (raw: number): void => {
+        if (isSeed && !isValidSeed(raw)) {
+          input.value = String(state.params[key]);
+          return;
+        }
         let v = raw;
         if (def.max != null && v > def.max) v = def.max;
         if (def.min != null && v < def.min) v = def.min;
@@ -81,6 +87,19 @@ export function createParamsModal(
       // oninput: не даём превысить max (не мешает набору числа с нуля)
       input.addEventListener("input", () => {
         const num = input.valueAsNumber;
+        if (isSeed) {
+          if (input.validity.badInput) {
+            input.value = String(state.params[key]);
+            return;
+          }
+          if (input.value === "") return;
+          if (!Number.isFinite(num)) {
+            input.value = String(state.params[key]);
+            return;
+          }
+          applyValue(num);
+          return;
+        }
         if (!Number.isFinite(num)) return;
         let v = num;
         if (def.max != null && v > def.max) v = def.max;
@@ -91,6 +110,10 @@ export function createParamsModal(
       // onchange (потеря фокуса/Enter)
       input.addEventListener("change", () => {
         const num = input.valueAsNumber;
+        if (isSeed) {
+          applyValue(num);
+          return;
+        }
         if (!Number.isFinite(num)) return;
         applyValue(num);
       });

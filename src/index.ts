@@ -1,4 +1,5 @@
 import type { SimState, SimParams } from "./types";
+import type { RandomSource } from "./seeded-random";
 import { DEFAULT_PARAMS } from "./params";
 import { createCellStore, spawnCells, killRandomCells } from "./cellstore";
 import { createResourceGrid } from "./resources";
@@ -6,6 +7,7 @@ import { startLoop } from "./engine";
 import { createControls } from "./ui";
 import { createParamsModal } from "./params-modal";
 import { loadStoredParams } from "./params-storage";
+import { createRunRandom } from "./seeded-random";
 
 /**
  * Точка входа пакета.
@@ -23,12 +25,16 @@ export function createSimulation(
   const params: SimParams = { ...DEFAULT_PARAMS };
   loadStoredParams(params);
   Object.assign(params, options);
+  params.attackRadius = Math.max(1, params.attackRadius);
+  params.taxRadius = Math.max(1, params.taxRadius);
+  params.resourceK = Math.max(1, params.resourceK);
   let cells = createCellStore(effectiveCapacity(params));
   const resources = createResourceGrid(
     params.resourceGridWidth,
     params.resourceGridHeight,
     params.resourceK,
   );
+  const { rng, activeSeed } = createRunRandom(params.seed);
 
   const state: SimState = {
     params,
@@ -39,9 +45,11 @@ export function createSimulation(
     paused: false,
     speed: 1,
     resetRequested: false,
+    rng,
+    activeSeed,
   };
 
-  spawnInitial(cells, params);
+  spawnInitial(cells, params, rng);
 
   const canvas = document.createElement("canvas");
   canvas.width = params.worldWidth;
@@ -72,13 +80,16 @@ export function createSimulation(
 
   // Пересоздаёт популяцию: при изменении лимита хранилище выделяется заново
   const applyPopulation = () => {
+    const next = createRunRandom(state.params.seed);
     const cap = effectiveCapacity(state.params);
     if (cells.capacity !== cap) {
       cells = createCellStore(cap);
       state.cells = cells;
     }
-    killRandomCells(cells, cells.count);
-    spawnInitial(cells, state.params);
+    killRandomCells(cells, cells.count, state.rng);
+    state.rng = next.rng;
+    state.activeSeed = next.activeSeed;
+    spawnInitial(cells, state.params, state.rng);
     state.resetRequested = true;
   };
 
@@ -112,10 +123,14 @@ export function createSimulation(
 }
 
 /** Заполняет хранилище начальной популяцией согласно params */
-function spawnInitial(cells: ReturnType<typeof createCellStore>, params: SimParams): void {
-  spawnCells(cells, params.initialPeacefulCount, params.initialPeacefulAggression, params);
-  spawnCells(cells, params.initialProtectorCount, params.initialProtectorAggression, params);
-  spawnCells(cells, params.initialAggressorCount, params.initialAggressorAggression, params);
+function spawnInitial(
+  cells: ReturnType<typeof createCellStore>,
+  params: SimParams,
+  rng: RandomSource,
+): void {
+  spawnCells(cells, params.initialPeacefulCount, params.initialPeacefulAggression, params, rng);
+  spawnCells(cells, params.initialProtectorCount, params.initialProtectorAggression, params, rng);
+  spawnCells(cells, params.initialAggressorCount, params.initialAggressorAggression, params, rng);
 }
 
 /** Ёмкость хранилища: покрывает и API-параметр, и заданный лимит */

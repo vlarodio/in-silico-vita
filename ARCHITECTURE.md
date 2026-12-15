@@ -13,7 +13,9 @@ src/
 ├── params-modal.ts  # Модальное окно «Стартовые параметры» (createParamsModal)
 ├── params-modal.css.ts # CSS модального окна
 ├── index.ts         # Точка входа: createSimulation(container, options?)
-├── engine.ts        # Главный цикл (requestAnimationFrame)
+├── engine.ts        # Браузерный адаптер: requestAnimationFrame + отрисовка
+├── tick-cycle.ts    # Ядро такта: step(), reset(), lastCounts(), stats (без DOM)
+├── seeded-random.ts # Сидируемый генератор: next(), int(), normal(), resolveSeed(), createRunRandom()
 ├── cellstore.ts     # Хранилище клеток (плоские типизированные массивы)
 ├── movement.ts      # Движение + хемотаксис (приоритеты целей)
 ├── metabolism.ts    # Энергия: метаболизм, питание из среды, смерть
@@ -26,29 +28,30 @@ src/
 ├── ui.ts            # DOM-панель управления (Start/Stop, Pause, Speed, поля ввода, Apply, «Стартовые параметры»)
 ```
 
-## Главный цикл (engine.ts → tick)
+## Главный цикл (engine.ts → tick-cycle.ts)
 
-Каждый кадр, если `running && !paused`, выполняется `speed` тактов:
+Браузерный `engine.ts` по `requestAnimationFrame` вызывает `TickCycle` из `tick-cycle.ts`: тот владеет `StatsHistory`, сбросом ресурсов/статистики и одним тактом (`step()`), не завися от DOM. Каждый кадр, если `running && !paused`, выполняется `speed` тактов:
 
 1. **moveCells** — случайное движение + хемотаксис
 2. **metabolize** — energyCost, питание из ресурсной сетки, смерть при E ≤ 0
 3. **regen** — логистическое восстановление ресурсов
 4. **handleInteractions** — налог мирных защитникам + атаки (красный/синий бой по энергии)
 5. **divideCells** — деление при E ≥ energyDiv, возраст ≥ minDivisionAge, мутация N(0,σ)
-6. **applyInfections** — раз в infectionInterval тактов скачки агрессии
-7. **collectStats** — запись среза в историю для графиков
+6. **applyInfections** — раз в infectionInterval тактов случайно выбираются infectionCount клеток и получают скачок агрессии; одна клетка может быть выбрана несколько раз
+7. **collectStats** — запись среза в историю для графиков, затем `state.tick++`
 
-После тактов: **onFrame** (обновление UI), **render** (основной canvas), **renderStats** (график).
+Все случайные выборы симуляции идут через `state.rng` (`seeded-random.ts`); `Math.random()` используется только для выбора случайного seed при `seed = 0`. На входе `createRunRandom(seedParam)` валидирует seed и возвращает `{ rng, activeSeed }`; `rng` передаётся в `moveCells(..., rng)`, `divideCells(..., rng)`, `applyInfections(..., rng)`, а также в `spawnCells`, `killRandomCells`, `setCellCount`. После тактов: **onFrame** (обновление UI), **render** (основной canvas), **renderStats** (график).
 
 ## Стартовые параметры и модальное окно
 
-Редактируемые «стартовые» параметры (29 шт.: агрессия при спавне, энергия, эффективность, ресурсы, движение, размножение, взаимодействия, награды, инфекции, лимит клеток) задаются через модальное окно и применяются при пересоздании популяции.
+Редактируемые «стартовые» параметры (30 шт., группы: агрессия при старте, энергия, эффективность, ресурсы, движение, размножение, взаимодействия, награды, инфекции, «Случайность» (seed), лимит клеток) задаются через модальное окно и применяются при пересоздании популяции.
 
 - **Единый источник данных — реестр `params-defs.ts`**: массив `ParamDef` `{ key, group, label, desc, min?, max?, step? }`. Из него выводятся `EditableKey`, `PARAM_DEFS`, `STORED_KEYS`, `PARAM_GROUPS`. Новый параметр добавляется одной записью в этот массив.
-- **Персистентность** (`params-storage.ts`): ключ `in-silico-vita:params`, объект без версии — все редактируемые поля (29 шт.). `loadStoredParams` применяет сохранённые значения по ключам (числа; отсутствующие/лишние ключи пропускаются), `saveStoredParams` перезаписывает хранилище полным набором при каждом изменении.
+- **Персистентность** (`params-storage.ts`): ключ `in-silico-vita:params`, объект без версии — все редактируемые поля (30 шт.). `loadStoredParams` применяет сохранённые значения по ключам (числа; отсутствующие/лишние ключи пропускаются), `saveStoredParams` перезаписывает хранилище полным набором при каждом изменении.
 - **Приоритет значений**: `DEFAULT_PARAMS` → localStorage → явные `options` вызова `createSimulation`. `loadStoredParams` вызывается **до** `spawnInitial`, поэтому стартовая популяция уже создаётся с сохранённой агрессией.
+- **Валидация seed**: допустим только целый seed `0..4294967295` (`0` — случайный, `1..4294967295` — детерминированный). Невалидное значение не применяется в модалке (поле возвращается к прежнему), игнорируется из localStorage и вызывает `RangeError` в `options`.
 - **UI** (`params-modal.ts`): кнопка «Стартовые параметры» в панели (disabled при `running`) открывает `<dialog>`. Изменение поля сразу пишет в `state.params[key]` и в localStorage; кнопка «Сброс» возвращает дефолты и чистит хранилище. Закрытие — крестик / клик по backdrop / Esc.
-- **Спавн**: `spawnInitial(cells, state.params)` → `spawnCells(count, params.initial*Aggression, params)`. Хардкод 0/50/85 заменён на `initialPeacefulAggression`/`initialProtectorAggression`/`initialAggressorAggression`. Start и Stop используют один путь: Start записывает введённые счётчики в `state.params.initial*Count`, Stop пересоздаёт популяцию с текущими `state.params`, не сбрасывая их.
+- **Спавн**: `spawnInitial(cells, state.params, rng)` → `spawnCells(count, params.initial*Aggression, params, rng)`. Хардкод 0/50/85 заменён на `initialPeacefulAggression`/`initialProtectorAggression`/`initialAggressorAggression`. Start и Stop используют один путь: Start записывает введённые счётчики в `state.params.initial*Count`, Stop пересоздаёт популяцию с текущими `state.params`, не сбрасывая их. При пересоздании сначала подготавливается новый генератор (валидация seed), затем старая популяция удаляется старым генератором, после чего новый генератор присваивается и спавнится новая популяция; `state.activeSeed` хранит фактический seed запуска для будущего экспорта.
 - **Лимит клеток** (`maxPopulation`, 9..9999): задаёт максимум числа клеток. Ёмкость хранилища = `max(maxCellCount, maxPopulation)`; в `applyPopulation()` (Start/Apply/Stop) хранилище пересоздаётся, если требуемая ёмкость изменилась, а `spawnCells`/`divideCells` не превышают выбранный лимит.
 
 ## Данные
@@ -129,8 +132,8 @@ E ≥ 410 (0.8 × 512), age ≥ 20. Энергия пополам. Дочерн�
 | energyMoveCost | 1 | Расход энергии за шаг |
 | envBaseEnergy | 8 | Базовая отдача среды (× efficiency) |
 | initialEnergy | 512 | Начальная энергия клетки |
-| peacefulMax | 30 | Верхняя граница «мирный» |
-| protectorMax | 70 | Верхняя граница «защитник» |
+| peacefulMax | 30 | Верхняя граница «мирный» (0..100) |
+| protectorMax | 70 | Верхняя граница «защитник» (0..100) |
 | peacefulEfficiency | 100 | КПД питания мирных (%) |
 | protectorEfficiency | 80 | КПД питания защитников (%) |
 | aggressorEfficiency | 40 | КПД питания агрессоров (%) |
@@ -139,16 +142,17 @@ E ≥ 410 (0.8 × 512), age ≥ 20. Энергия пополам. Дочерн�
 | aggressionSigma | 5 | σ мутации гена агрессивности |
 | resourceGridWidth × Height | 64 × 48 | Размер ресурсной сетки |
 | resourceRegenRate | 4 | Скорость регена |
-| resourceK | 256 | Максимум ресурса в ячейке |
+| resourceK | 256 | Максимум ресурса в ячейке (минимум 1) |
 | baseSpeed | 1 | Скорость клеток |
-| chemotaxisRadius | 60 | Радиус хемотаксиса |
-| taxRadius / attackRadius | 4 | Радиус касания |
+| chemotaxisRadius | 60 | Радиус хемотаксиса: еда ищется в пределах этого радиуса, клетки обнаруживаются только в соседних ячейках сетки (0 = выкл) |
+| taxRadius / attackRadius | 4 | Радиус касания (минимум 1) |
 | taxRate | 10 | Процент энергии мирной, отдаваемый защитнику за такт контакта |
-| taxCooldown | 60 | Такты «простоя» мирной после уплаты налога (0 = выкл) |
+| taxCooldown | 60 | Такты «простоя» мирной после уплаты налога (0 = выкл, максимум 65535) |
 | killAggressorReward | 50 | % энергии жертвы, получаемый агрессором за убийство |
 | killProtectorReward | 30 | % энергии агрессора, получаемый защитником за его убийство |
-| infectionInterval | 0 | Интервал инфекций (0 = выкл) |
-| infectionDelta | 50 | Скачок агрессии при инфекции |
-| infectionCount | 3 | Сколько клеток заражать |
+| infectionInterval | 0 | Интервал инфекций в тактах: первая происходит в первом такте, затем через каждые N тактов (0 = выкл) |
+| infectionDelta | 50 | Скачок агрессии при инфекции (округляется, ограничивается 0..100) |
+| infectionCount | 3 | Сколько раз случайно выбирается клетка за одну инфекцию (одна клетка может быть выбрана несколько раз) |
+| seed | 0 | Случайное зерно ГПСЧ (0..4294967295): 0 — новое при каждом запуске, 1..4294967295 — фиксированное (детерминированный запуск); невалидные запрещены |
 | maxCellCount | 3000 | Ёмкость хранилища (массивы) |
 | maxPopulation | 3000 | Общий лимит числа клеток (9..9999) |

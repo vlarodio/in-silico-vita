@@ -1,4 +1,5 @@
 import type { CellStore, ResourceGrid, SimParams } from "./types";
+import type { RandomSource } from "./seeded-random";
 import { wrap } from "./types";
 import { buildSpatialGrid, findNeighbors, toroidalDist } from "./grid";
 import { gene } from "./genes";
@@ -17,6 +18,7 @@ export function moveCells(
   cells: CellStore,
   resources: ResourceGrid,
   params: SimParams,
+  rng: RandomSource,
 ): void {
   const { worldWidth, worldHeight, baseSpeed, energyMoveCost } = params;
   const grid = params.chemotaxisRadius > 0
@@ -29,7 +31,7 @@ export function moveCells(
     if (!cells.alive[i]) continue;
     const agg = gene(cells, i, "aggression");
 
-    let angle = Math.random() * Math.PI * 2;
+    let angle = rng.next() * Math.PI * 2;
     let tx: number | null = null;
     let ty: number | null = null;
 

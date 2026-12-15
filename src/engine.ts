@@ -1,18 +1,14 @@
 import type { SimState } from "./types";
-import { moveCells } from "./movement";
-import { metabolize } from "./metabolism";
-import { regen } from "./resources";
-import { handleInteractions, divideCells } from "./behavior";
-import { applyInfections } from "./events";
 import { render, createResourceImage } from "./render";
-import { collectStats, renderStats, createStatsHistory, type StatsHistory } from "./stats";
+import { renderStats } from "./stats";
+import { createTickCycle } from "./tick-cycle";
 
 /**
  * Запускает главный цикл симуляции через requestAnimationFrame.
  *
- * Каждый кадр (если running && !paused) выполняет speed тактов:
- * движение → метаболизм → реген ресурсов → взаимодействия → деление →
- * инфекции → сбор статистики. Затем вызывает onFrame для обновления UI
+ * Каждый кадр (если running && !paused) выполняет speed тактов ядра
+ * (движение → метаболизм → реген ресурсов → взаимодействия → деление →
+ * инфекции → сбор статистики). Затем вызывает onFrame для обновления UI
  * и отрисовывает основной canvas и график.
  */
 export function startLoop(
@@ -24,7 +20,7 @@ export function startLoop(
 ): void {
   const { worldWidth, worldHeight } = state.params;
   const resourceImg = createResourceImage(state.resources, worldWidth, worldHeight);
-  const statsHistory = createStatsHistory();
+  const cycle = createTickCycle(state);
 
   let hoverX: number | null = null;
 
@@ -42,37 +38,24 @@ export function startLoop(
   /** Один кадр симуляции: сброс, такты, сбор статистики, рендер */
   function tick() {
     if (state.resetRequested) {
-      statsHistory.ticks.length = 0;
-      statsHistory.peaceful.length = 0;
-      statsHistory.protector.length = 0;
-      statsHistory.aggressor.length = 0;
-      statsHistory.avgAgg.length = 0;
-      state.resources.data.fill(state.params.resourceK);
-      state.resetRequested = false;
+      cycle.reset();
     }
 
     if (state.running && !state.paused) {
       for (let s = 0; s < state.speed; s++) {
-        moveCells(state.cells, state.resources, state.params);
-        metabolize(state.cells, state.resources, state.params);
-        regen(state.resources, state.params.resourceRegenRate, state.params.resourceK);
-        handleInteractions(state.cells, state.params);
-        divideCells(state.cells, state.params);
-        applyInfections(state.cells, state.params, state.tick);
-        collectStats(statsHistory, state);
-        state.tick++;
+        cycle.step();
       }
-      const last = statsHistory;
-      if (last.peaceful.length > 0) {
-        livePeaceful = last.peaceful[last.peaceful.length - 1];
-        liveProtector = last.protector[last.protector.length - 1];
-        liveAggressor = last.aggressor[last.aggressor.length - 1];
+      const counts = cycle.lastCounts();
+      if (counts) {
+        livePeaceful = counts.peaceful;
+        liveProtector = counts.protector;
+        liveAggressor = counts.aggressor;
       }
     }
 
     onFrame(livePeaceful, liveProtector, liveAggressor);
     render(ctx, state, resourceImg);
-    renderStats(statsCtx, statsHistory, hoverX);
+    renderStats(statsCtx, cycle.stats, hoverX);
     requestAnimationFrame(tick);
   }
   tick();

@@ -1,4 +1,5 @@
 import type { CellStore, SimParams } from "./types";
+import type { RandomSource } from "./seeded-random";
 import { compactAlive, markDead } from "./cellstore";
 import { buildSpatialGrid, findNeighbors, toroidalDist } from "./grid";
 import { GENES, gene, setGene, type GeneDef } from "./genes";
@@ -30,6 +31,7 @@ export function handleInteractions(
 
   const grid = buildSpatialGrid(cells, params);
   const cellSize = Math.max(attackRadius, taxRadius);
+  const cooldown = Math.min(0xffff, Math.max(0, taxCooldown));
 
   for (let i = 0; i < cells.count; i++) {
     if (!cells.alive[i]) continue;
@@ -50,7 +52,7 @@ export function handleInteractions(
         const tax = cells.energy[i] * taxRate / 100;
         cells.energy[i] -= tax;
         cells.energy[target] += tax;
-        cells.taxCooldown[i] = taxCooldown;
+        cells.taxCooldown[i] = cooldown;
       }
     } else if (agg <= protectorMax) {
       // Защитник: атакует ближайшего агрессора (> protectorMax)
@@ -92,7 +94,11 @@ export function handleInteractions(
  * (нормальное распределение N(0, σ), обрезка в границы гена).
  * Новая клетка появляется в той же точке, возраст 0.
  */
-export function divideCells(cells: CellStore, params: SimParams): void {
+export function divideCells(
+  cells: CellStore,
+  params: SimParams,
+  rng: RandomSource,
+): void {
   const { energyDiv, minDivisionAge } = params;
   const limit = cells.count; // итерируем только тех, кто был до делений
   const cap = params.maxPopulation > 0
@@ -112,7 +118,7 @@ export function divideCells(cells: CellStore, params: SimParams): void {
     cells.age[idx] = 0;
     for (const def of GENES) {
       const sigma = params[def.sigmaParam];
-      setGene(cells, idx, def.id, mutateGene(gene(cells, i, def.id), def, sigma));
+      setGene(cells, idx, def.id, mutateGene(gene(cells, i, def.id), def, sigma, rng));
     }
     cells.taxCooldown[idx] = 0;
     cells.alive[idx] = 1;
@@ -182,11 +188,13 @@ function resolveFight(
  * Мутация гена: normal(0, sigma), округление, обрезка в границы гена.
  * Использует метод Бокса–Мюллера.
  */
-function mutateGene(parent: number, def: GeneDef, sigma: number): number {
-  let u = 0, v = 0;
-  while (u === 0) u = Math.random();
-  while (v === 0) v = Math.random();
-  const z = Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+function mutateGene(
+  parent: number,
+  def: GeneDef,
+  sigma: number,
+  rng: RandomSource,
+): number {
+  const z = rng.normal();
   let child = parent + Math.round(z * sigma);
   if (child < def.min) child = def.min;
   if (child > def.max) child = def.max;

@@ -1,3 +1,5 @@
+import type { RandomSource } from "./seeded-random";
+
 /**
  * Двумерная сетка ресурсов («пастбища»).
  * data — одномерный массив, layout row-major.
@@ -129,8 +131,11 @@ export interface SimParams {
   infectionInterval: number;
   /** Величина скачка aggression при инфекции */
   infectionDelta: number;
-  /** Сколько случайных клеток заражается за одну инфекцию */
+  /** Сколько раз случайно выбирается клетка за одну инфекцию (одна и та же клетка может быть выбрана несколько раз) */
   infectionCount: number;
+
+  /** Целый seed 0..4294967295: 0 — случайный на запуск, 1..4294967295 — детерминированный */
+  seed: number;
 
   /** Общий лимит числа клеток (9..9999, дефолт 3000); хранилище выделяется под него при старте */
   maxPopulation: number;
@@ -155,6 +160,10 @@ export interface SimState {
   speed: number;
   /** Флаг: при true движок сбросит статистику и ресурсы в начале такта */
   resetRequested: boolean;
+  /** Источник случайных чисел симуляции */
+  rng: RandomSource;
+  /** Фактический seed текущего запуска (для будущего экспорта параметров) */
+  activeSeed: number;
 }
 
 /**

@@ -1,4 +1,5 @@
 import type { CellStore, SimParams } from "./types";
+import type { RandomSource } from "./seeded-random";
 import { GENE_COUNT, setGene } from "./genes";
 
 /**
@@ -30,6 +31,7 @@ export function spawnCells(
   count: number,
   aggression: number,
   params: SimParams,
+  rng: RandomSource,
 ): void {
   let free = store.capacity - store.count;
   if (params.maxPopulation > 0) {
@@ -38,8 +40,8 @@ export function spawnCells(
   const limit = Math.max(0, Math.min(count, free));
   for (let i = 0; i < limit; i++) {
     const idx = store.count;
-    store.x[idx] = Math.random() * params.worldWidth;
-    store.y[idx] = Math.random() * params.worldHeight;
+    store.x[idx] = rng.next() * params.worldWidth;
+    store.y[idx] = rng.next() * params.worldHeight;
     setGene(store, idx, "aggression", aggression);
     store.energy[idx] = params.initialEnergy;
     store.age[idx] = 0;
@@ -110,9 +112,13 @@ export function compactAlive(store: CellStore): void {
  * Каждая жертва выбирается независимо (random из текущего count),
  * возможны повторные попадания в одну и ту же клетку.
  */
-export function killRandomCells(store: CellStore, n: number): void {
+export function killRandomCells(
+  store: CellStore,
+  n: number,
+  rng: RandomSource,
+): void {
   for (let i = 0; i < n && store.count > 0; i++) {
-    const idx = Math.floor(Math.random() * store.count);
+    const idx = rng.int(store.count);
     killCell(store, idx);
   }
 }
@@ -125,12 +131,13 @@ export function setCellCount(
   store: CellStore,
   target: number,
   params: SimParams,
+  rng: RandomSource,
 ): void {
   target = Math.max(0, Math.min(target, store.capacity));
   if (target === store.count) return;
   if (target > store.count) {
-    spawnCells(store, target - store.count, 0, params);
+    spawnCells(store, target - store.count, 0, params, rng);
   } else {
-    killRandomCells(store, store.count - target);
+    killRandomCells(store, store.count - target, rng);
   }
 }

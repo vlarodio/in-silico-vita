@@ -57,6 +57,9 @@ export const DEFAULT_PARAMS: SimParams = {
   infectionDelta: 50,
   infectionCount: 3,
 
+  // ─── Случайность ───
+  seed: 0,
+
   // ─── Лимит клеток ───
   maxPopulation: 3000,
 
