@@ -1,6 +1,6 @@
 import type { SimState } from "./types";
 import { render, createResourceImage } from "./render";
-import { renderStats } from "./stats";
+import { countRoles, renderStats, type RoleCounts } from "./stats";
 import { createTickCycle } from "./tick-cycle";
 
 /**
@@ -16,11 +16,23 @@ export function startLoop(
   ctx: CanvasRenderingContext2D,
   statsCanvas: HTMLCanvasElement,
   statsCtx: CanvasRenderingContext2D,
-  onFrame: (peaceful: number, protector: number, aggressor: number) => void,
+  onFrame: (counts: RoleCounts) => void,
 ): void {
-  const { worldWidth, worldHeight } = state.params;
-  const resourceImg = createResourceImage(state.resources, worldWidth, worldHeight);
   const cycle = createTickCycle(state);
+  let resourceImg = createResourceImage(
+    state.resources,
+    state.params.worldWidth,
+    state.params.worldHeight,
+  );
+  // Кеш параметров ресурсной картинки: пересоздаётся после загрузки снимка
+  let resourceGrid = state.resources;
+  let resourceWorldWidth = state.params.worldWidth;
+  let resourceWorldHeight = state.params.worldHeight;
+
+  // Кеш live-счётчиков: обновляется после такта или замены популяции
+  let countedCells = state.cells;
+  let countedVersion = state.populationVersion;
+  let counts: RoleCounts = countRoles(countedCells, state.params);
 
   let hoverX: number | null = null;
 
@@ -33,29 +45,55 @@ export function startLoop(
     hoverX = null;
   });
 
-  let livePeaceful = 0, liveProtector = 0, liveAggressor = 0;
-
-  /** Один кадр симуляции: сброс, такты, сбор статистики, рендер */
+  /** Один кадр симуляции: такты, сбор статистики, рендер */
   function tick() {
-    if (state.resetRequested) {
-      cycle.reset();
-    }
-
+    let stepped = false;
     if (state.running && !state.paused) {
       for (let s = 0; s < state.speed; s++) {
         cycle.step();
       }
-      const counts = cycle.lastCounts();
-      if (counts) {
-        livePeaceful = counts.peaceful;
-        liveProtector = counts.protector;
-        liveAggressor = counts.aggressor;
+      stepped = true;
+    }
+
+    if (
+      stepped ||
+      countedCells !== state.cells ||
+      countedVersion !== state.populationVersion
+    ) {
+      countedCells = state.cells;
+      countedVersion = state.populationVersion;
+      // После такта берём готовый срез статистики, иначе считаем по клеткам
+      const len = state.stats.peaceful.length;
+      if (stepped && len > 0) {
+        const i = len - 1;
+        counts = {
+          peaceful: state.stats.peaceful[i],
+          protector: state.stats.protector[i],
+          aggressor: state.stats.aggressor[i],
+        };
+      } else {
+        counts = countRoles(countedCells, state.params);
       }
     }
 
-    onFrame(livePeaceful, liveProtector, liveAggressor);
+    if (
+      resourceGrid !== state.resources ||
+      resourceWorldWidth !== state.params.worldWidth ||
+      resourceWorldHeight !== state.params.worldHeight
+    ) {
+      resourceGrid = state.resources;
+      resourceWorldWidth = state.params.worldWidth;
+      resourceWorldHeight = state.params.worldHeight;
+      resourceImg = createResourceImage(
+        resourceGrid,
+        resourceWorldWidth,
+        resourceWorldHeight,
+      );
+    }
+
+    onFrame(counts);
     render(ctx, state, resourceImg);
-    renderStats(statsCtx, cycle.stats, hoverX);
+    renderStats(statsCtx, state.stats, hoverX);
     requestAnimationFrame(tick);
   }
   tick();

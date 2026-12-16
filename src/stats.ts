@@ -1,28 +1,42 @@
-import type { SimState } from "./types";
+import { STATS_FIELDS, type CellStore, type SimParams, type SimState, type StatsHistory } from "./types";
 import { gene } from "./genes";
 
-const MAX_LENGTH = 400;
+/** Максимум хранимых точек истории статистики */
+export const STATS_MAX_LENGTH = 400;
 
-/** История статистики: кольцевые массивы последних MAX_LENGTH тактов */
-export interface StatsHistory {
-  ticks: number[];
-  peaceful: number[];
-  protector: number[];
-  aggressor: number[];
-  avgAgg: number[];
+/** Численность трёх поведенческих групп клеток */
+export interface RoleCounts {
+  peaceful: number;
+  protector: number;
+  aggressor: number;
+}
+
+/** Численность групп и суммарная агрессия живых клеток */
+export interface CellCounts extends RoleCounts {
+  totalAgg: number;
 }
 
 /** Создаёт пустую историю статистики */
 export function createStatsHistory(): StatsHistory {
-  return { ticks: [], peaceful: [], protector: [], aggressor: [], avgAgg: [] };
+  const history = {} as StatsHistory;
+  for (const field of STATS_FIELDS) history[field] = [];
+  return history;
 }
 
-/**
- * Собирает срез статистики за текущий такт: численность трёх групп
- * и средняя агрессия. Добавляет в историю, обрезает до MAX_LENGTH.
- */
-export function collectStats(history: StatsHistory, state: SimState): void {
-  const { cells, params } = state;
+/** Очищает историю статистики, сохраняя объект и его массивы */
+export function clearStatsHistory(history: StatsHistory): void {
+  for (const field of STATS_FIELDS) history[field].length = 0;
+}
+
+/** Создаёт копию истории статистики */
+export function cloneStatsHistory(history: StatsHistory): StatsHistory {
+  const copy = {} as StatsHistory;
+  for (const field of STATS_FIELDS) copy[field] = history[field].slice();
+  return copy;
+}
+
+/** Считает численность трёх групп и суммарную агрессию по живым клеткам */
+export function countRoles(cells: CellStore, params: SimParams): CellCounts {
   let peaceful = 0, protector = 0, aggressor = 0, totalAgg = 0;
 
   for (let i = 0; i < cells.count; i++) {
@@ -34,13 +48,24 @@ export function collectStats(history: StatsHistory, state: SimState): void {
     else aggressor++;
   }
 
-  history.peaceful.push(peaceful);
-  history.protector.push(protector);
-  history.aggressor.push(aggressor);
-  history.avgAgg.push(cells.count > 0 ? totalAgg / cells.count : 0);
+  return { peaceful, protector, aggressor, totalAgg };
+}
+
+/**
+ * Собирает срез статистики за текущий такт: численность трёх групп
+ * и средняя агрессия. Добавляет в историю, обрезает до MAX_LENGTH.
+ */
+export function collectStats(history: StatsHistory, state: SimState): void {
+  const { cells, params } = state;
+  const counts = countRoles(cells, params);
+
+  history.peaceful.push(counts.peaceful);
+  history.protector.push(counts.protector);
+  history.aggressor.push(counts.aggressor);
+  history.avgAgg.push(cells.count > 0 ? counts.totalAgg / cells.count : 0);
   history.ticks.push(state.tick);
 
-  if (history.peaceful.length > MAX_LENGTH) {
+  if (history.peaceful.length > STATS_MAX_LENGTH) {
     history.peaceful.shift();
     history.protector.shift();
     history.aggressor.shift();

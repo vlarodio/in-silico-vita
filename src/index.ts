@@ -1,4 +1,4 @@
-import type { SimState, SimParams } from "./types";
+import { effectiveCapacity, type SimState, type SimParams } from "./types";
 import type { RandomSource } from "./seeded-random";
 import { DEFAULT_PARAMS } from "./params";
 import { createCellStore, spawnCells, killRandomCells } from "./cellstore";
@@ -8,6 +8,7 @@ import { createControls } from "./ui";
 import { createParamsModal } from "./params-modal";
 import { loadStoredParams } from "./params-storage";
 import { createRunRandom } from "./seeded-random";
+import { clearStatsHistory, createStatsHistory } from "./stats";
 
 /**
  * Точка входа пакета.
@@ -28,7 +29,7 @@ export function createSimulation(
   params.attackRadius = Math.max(1, params.attackRadius);
   params.taxRadius = Math.max(1, params.taxRadius);
   params.resourceK = Math.max(1, params.resourceK);
-  let cells = createCellStore(effectiveCapacity(params));
+  const cells = createCellStore(effectiveCapacity(params));
   const resources = createResourceGrid(
     params.resourceGridWidth,
     params.resourceGridHeight,
@@ -40,11 +41,12 @@ export function createSimulation(
     params,
     cells,
     resources,
+    stats: createStatsHistory(),
     tick: 0,
     running: false,
     paused: false,
     speed: 1,
-    resetRequested: false,
+    populationVersion: 0,
     rng,
     activeSeed,
   };
@@ -78,19 +80,22 @@ export function createSimulation(
 
   const modal = createParamsModal(container, state);
 
-  // Пересоздаёт популяцию: при изменении лимита хранилище выделяется заново
+  // Пересоздаёт популяцию, синхронно сбрасывает статистику и ресурсы,
+  // а populationVersion сообщает движку о необходимости обновить счётчики
   const applyPopulation = () => {
     const next = createRunRandom(state.params.seed);
     const cap = effectiveCapacity(state.params);
-    if (cells.capacity !== cap) {
-      cells = createCellStore(cap);
-      state.cells = cells;
+    if (state.cells.capacity !== cap) {
+      state.cells = createCellStore(cap);
     }
+    const cells = state.cells;
     killRandomCells(cells, cells.count, state.rng);
     state.rng = next.rng;
     state.activeSeed = next.activeSeed;
     spawnInitial(cells, state.params, state.rng);
-    state.resetRequested = true;
+    clearStatsHistory(state.stats);
+    state.resources.data.fill(state.params.resourceK);
+    state.populationVersion++;
   };
 
   const controls = createControls(
@@ -114,10 +119,16 @@ export function createSimulation(
       applyPopulation();
     },
     () => modal.open(),
+    () => {
+      // Подгоняет canvas под размеры мира из загруженного снимка
+      canvas.width = state.params.worldWidth;
+      canvas.height = state.params.worldHeight;
+      syncStatsWidth();
+    },
   );
 
   startLoop(state, ctx, statsCanvas, statsCtx,
-    (p, r, a) => controls.updateLiveCounts(p, r, a));
+    (counts) => controls.updateLiveCounts(counts));
 
   return state;
 }
@@ -131,9 +142,4 @@ function spawnInitial(
   spawnCells(cells, params.initialPeacefulCount, params.initialPeacefulAggression, params, rng);
   spawnCells(cells, params.initialProtectorCount, params.initialProtectorAggression, params, rng);
   spawnCells(cells, params.initialAggressorCount, params.initialAggressorAggression, params, rng);
-}
-
-/** Ёмкость хранилища: покрывает и API-параметр, и заданный лимит */
-function effectiveCapacity(params: SimParams): number {
-  return Math.max(params.maxCellCount, params.maxPopulation);
 }

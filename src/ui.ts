@@ -1,4 +1,6 @@
 import type { SimState } from "./types";
+import { applySnapshot, parseSnapshot, serializeSnapshot } from "./snapshot";
+import { countRoles, type RoleCounts } from "./stats";
 
 const PANEL_STYLE = `
   margin-top: 8px;
@@ -29,14 +31,19 @@ const INPUT_STYLE = `
   border-radius: 2px;
 `;
 
+const MESSAGE_STYLE = `
+  flex-basis: 100%;
+  color: #f66;
+`;
+
 /** Объект управления UI: метод updateLiveCounts дёргается движком каждый кадр */
 export interface Controls {
-  updateLiveCounts(peaceful: number, protector: number, aggressor: number): void;
+  updateLiveCounts(counts: RoleCounts): void;
 }
 
 /**
  * Строит DOM-панель управления: Start/Stop, Pause/Resume, Speed,
- * три поля ввода количества клеток по типам, Apply.
+ * три поля ввода количества клеток по типам, Apply, сохранение/загрузка.
  * Возвращает Controls для live-обновления значений из движка.
  */
 export function createControls(
@@ -45,6 +52,7 @@ export function createControls(
   onStart: (peaceful: number, protector: number, aggressor: number) => void,
   onStop: () => void,
   onOpenParams: () => void,
+  syncAfterSnapshotLoaded: () => void,
 ): Controls {
   const panel = document.createElement("div");
   panel.setAttribute("style", PANEL_STYLE);
@@ -62,8 +70,8 @@ export function createControls(
   pauseBtn.disabled = true;
   panel.appendChild(pauseBtn);
 
-  const speedGroup = speedControl(state);
-  panel.appendChild(speedGroup);
+  const speed = speedControl(state);
+  panel.appendChild(speed.element);
 
   panel.appendChild(document.createTextNode(" "));
 
@@ -87,6 +95,34 @@ export function createControls(
   applyBtn.setAttribute("style", BUTTON_STYLE);
   panel.appendChild(applyBtn);
 
+  // Сохранение / загрузка состояния
+  const saveBtn = document.createElement("button");
+  saveBtn.textContent = "Сохранить состояние";
+  saveBtn.setAttribute("style", BUTTON_STYLE);
+  saveBtn.disabled = true;
+  panel.appendChild(saveBtn);
+
+  const loadBtn = document.createElement("button");
+  loadBtn.textContent = "Загрузить состояние";
+  loadBtn.setAttribute("style", BUTTON_STYLE);
+  panel.appendChild(loadBtn);
+
+  const fileInput = document.createElement("input");
+  fileInput.type = "file";
+  fileInput.accept = ".json,application/json";
+  fileInput.style.display = "none";
+  panel.appendChild(fileInput);
+
+  const messageEl = document.createElement("div");
+  messageEl.setAttribute("style", MESSAGE_STYLE);
+  messageEl.setAttribute("role", "status");
+  panel.appendChild(messageEl);
+
+  /** Показывает текст ошибки в панели или запасное сообщение */
+  const showError = (err: unknown, fallback: string) => {
+    messageEl.textContent = err instanceof Error ? err.message : fallback;
+  };
+
   container.appendChild(panel);
 
   // --- handlers ---
@@ -100,77 +136,166 @@ export function createControls(
   };
   syncCountMax();
 
+  /** Синхронизирует доступность кнопок и полей с running/paused */
+  const syncControls = () => {
+    const active = state.running;
+    startStopBtn.textContent = active ? "Stop" : "Start";
+    peacefulInput.disabled = active;
+    protectorInput.disabled = active;
+    aggressorInput.disabled = active;
+    pauseBtn.disabled = !active;
+    pauseBtn.textContent = state.paused ? "Resume" : "Pause";
+    applyBtn.disabled = active;
+    paramsBtn.disabled = active;
+    saveBtn.disabled = !(active && state.paused);
+    loadBtn.disabled = active;
+    speed.sync();
+  };
+
+  let wasActive = false;
+  let wasPaused = false;
+  let lastPeaceful = -1, lastProtector = -1, lastAggressor = -1;
+
+  /** Обновляет поле только при изменении live-значения */
+  const setLiveValue = (input: HTMLInputElement, value: number, last: number): number => {
+    if (value === last) return last;
+    input.value = String(value);
+    return value;
+  };
+
+  /** Читает стартовые количества клеток из полей ввода */
+  const readCounts = (): [number, number, number] => [
+    parseInt(peacefulInput.value) || 0,
+    parseInt(protectorInput.value) || 0,
+    parseInt(aggressorInput.value) || 0,
+  ];
+
+  /** Обновляет live-счётчики и реагирует на смену running/paused */
+  const updateLiveCounts = (counts: RoleCounts) => {
+    const active = state.running;
+    if (active !== wasActive || state.paused !== wasPaused) {
+      syncControls();
+    }
+
+    if (active) {
+      lastPeaceful = setLiveValue(peacefulInput, counts.peaceful, lastPeaceful);
+      lastProtector = setLiveValue(protectorInput, counts.protector, lastProtector);
+      lastAggressor = setLiveValue(aggressorInput, counts.aggressor, lastAggressor);
+    } else if (wasActive) {
+      // только что остановились — показать дефолты один раз
+      peacefulInput.value = String(state.params.initialPeacefulCount);
+      protectorInput.value = String(state.params.initialProtectorCount);
+      aggressorInput.value = String(state.params.initialAggressorCount);
+      state.paused = false;
+      lastPeaceful = lastProtector = lastAggressor = -1;
+    }
+
+    wasActive = active;
+    wasPaused = state.paused;
+  };
+
+  /** Синхронизирует поля и кнопки после загрузки снимка */
+  const refreshAfterLoad = () => {
+    syncCountMax();
+    wasActive = false;
+    wasPaused = false;
+    lastPeaceful = lastProtector = lastAggressor = -1;
+
+    updateLiveCounts(countRoles(state.cells, state.params));
+  };
+
   startStopBtn.onclick = () => {
     if (state.running) {
       onStop();
     } else {
       syncCountMax();
-      onStart(
-        parseInt(peacefulInput.value) || 0,
-        parseInt(protectorInput.value) || 0,
-        parseInt(aggressorInput.value) || 0,
-      );
+      onStart(...readCounts());
     }
+    syncControls();
   };
 
   pauseBtn.onclick = () => {
     state.paused = !state.paused;
-    pauseBtn.textContent = state.paused ? "Resume" : "Pause";
+    wasPaused = state.paused;
+    syncControls();
   };
 
   applyBtn.onclick = () => {
     syncCountMax();
-    onStart(
-      parseInt(peacefulInput.value) || 0,
-      parseInt(protectorInput.value) || 0,
-      parseInt(aggressorInput.value) || 0,
-    );
+    onStart(...readCounts());
     // Apply подготавливает клетки но не запускает
     state.running = false;
     state.paused = false;
+    syncControls();
   };
 
   paramsBtn.onclick = () => onOpenParams();
 
-  let wasActive = false;
-  let lastPeaceful = -1, lastProtector = -1, lastAggressor = -1;
-
-  return {
-    updateLiveCounts(peaceful: number, protector: number, aggressor: number) {
-      const active = state.running;
-
-      // Меняем текст кнопки и disabled только при переходе актив↔неактивен
-      if (active !== wasActive) {
-        startStopBtn.textContent = active ? "Stop" : "Start";
-        peacefulInput.disabled = active;
-        protectorInput.disabled = active;
-        aggressorInput.disabled = active;
-        pauseBtn.disabled = !active;
-        applyBtn.disabled = active;
-        paramsBtn.disabled = active;
-      }
-
-      if (active) {
-        // live-значения — только если изменились
-        if (peaceful !== lastPeaceful) { peacefulInput.value = String(peaceful); lastPeaceful = peaceful; }
-        if (protector !== lastProtector) { protectorInput.value = String(protector); lastProtector = protector; }
-        if (aggressor !== lastAggressor) { aggressorInput.value = String(aggressor); lastAggressor = aggressor; }
-      } else if (wasActive) {
-        // только что остановились — показать дефолты один раз
-        peacefulInput.value = String(state.params.initialPeacefulCount);
-        protectorInput.value = String(state.params.initialProtectorCount);
-        aggressorInput.value = String(state.params.initialAggressorCount);
-        pauseBtn.textContent = "Pause";
-        state.paused = false;
-        lastPeaceful = lastProtector = lastAggressor = -1;
-      }
-      wasActive = active;
-    },
+  saveBtn.onclick = () => {
+    if (!(state.running && state.paused)) return;
+    messageEl.textContent = "";
+    try {
+      const text = serializeSnapshot(state);
+      const filename = `in-silico-vita-${state.activeSeed}-tick-${state.tick}.json`;
+      downloadTextFile(filename, text, "application/json");
+    } catch (err) {
+      showError(err, "Не удалось сохранить состояние");
+    }
   };
+
+  loadBtn.onclick = () => {
+    if (state.running) return;
+    messageEl.textContent = "";
+    fileInput.value = "";
+    fileInput.click();
+  };
+
+  /** Запрещает загрузку, пока симуляция запущена (включая паузу) */
+  const assertCanLoad = () => {
+    if (state.running) {
+      throw new Error("Загрузка доступна только когда симуляция не запущена");
+    }
+  };
+
+  /** Читает файл, строго проверяет его и применяет снимок */
+  fileInput.onchange = async () => {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+
+    messageEl.textContent = "";
+    try {
+      assertCanLoad();
+      const text = await file.text();
+      assertCanLoad();
+      const snapshot = parseSnapshot(text);
+      applySnapshot(state, snapshot);
+      syncAfterSnapshotLoaded();
+      refreshAfterLoad();
+    } catch (err) {
+      showError(err, "Не удалось загрузить снимок");
+    } finally {
+      fileInput.value = "";
+    }
+  };
+
+  return { updateLiveCounts };
+}
+
+/** Скачивает текст как файл через Blob и временную ссылку */
+function downloadTextFile(filename: string, text: string, mime: string): void {
+  const blob = new Blob([text], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 /** Создаёт слайдер скорости: label + range + span с текущим значением */
-function speedControl(state: SimState): HTMLElement {
+function speedControl(state: SimState): { element: HTMLElement; sync(): void } {
   const label = document.createElement("label");
   label.textContent = "Speed: ";
 
@@ -191,7 +316,13 @@ function speedControl(state: SimState): HTMLElement {
 
   label.appendChild(slider);
   label.appendChild(display);
-  return label;
+  return {
+    element: label,
+    sync() {
+      slider.value = String(state.speed);
+      display.textContent = `${state.speed}x`;
+    },
+  };
 }
 
 /** Создаёт <input type="number"> с заданным значением и стилем */

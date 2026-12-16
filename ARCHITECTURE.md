@@ -14,8 +14,10 @@ src/
 ├── params-modal.css.ts # CSS модального окна
 ├── index.ts         # Точка входа: createSimulation(container, options?)
 ├── engine.ts        # Браузерный адаптер: requestAnimationFrame + отрисовка
-├── tick-cycle.ts    # Ядро такта: step(), reset(), lastCounts(), stats (без DOM)
-├── seeded-random.ts # Сидируемый генератор: next(), int(), normal(), resolveSeed(), createRunRandom()
+├── tick-cycle.ts    # Ядро такта: step() (без DOM)
+├── seeded-random.ts # Сидируемый генератор: next(), int(), normal(), getState(), resolveSeed(), createRunRandom()
+├── snapshot.ts      # Сохранение/загрузка снимка состояния: serialize/parse/apply
+├── snapshot-codec.ts # Base64/типизированные массивы для снимка
 ├── cellstore.ts     # Хранилище клеток (плоские типизированные массивы)
 ├── movement.ts      # Движение + хемотаксис (приоритеты целей)
 ├── metabolism.ts    # Энергия: метаболизм, питание из среды, смерть
@@ -25,12 +27,12 @@ src/
 ├── events.ts        # Инфекции (скачки агрессии по расписанию)
 ├── render.ts        # Отрисовка: ресурсный фон (ImageData) + клетки (Canvas 2D)
 ├── stats.ts         # Сбор и отрисовка графиков (численность, средняя агрессия)
-├── ui.ts            # DOM-панель управления (Start/Stop, Pause, Speed, поля ввода, Apply, «Стартовые параметры»)
+├── ui.ts            # DOM-панель управления (Start/Stop, Pause, Speed, поля ввода, Apply, «Стартовые параметры», сохранение/загрузка состояния)
 ```
 
 ## Главный цикл (engine.ts → tick-cycle.ts)
 
-Браузерный `engine.ts` по `requestAnimationFrame` вызывает `TickCycle` из `tick-cycle.ts`: тот владеет `StatsHistory`, сбросом ресурсов/статистики и одним тактом (`step()`), не завися от DOM. Каждый кадр, если `running && !paused`, выполняется `speed` тактов:
+Браузерный `engine.ts` по `requestAnimationFrame` вызывает `TickCycle` из `tick-cycle.ts`: тот выполняет один такт (`step()`), не завися от DOM. История `StatsHistory` хранится в `state.stats`; статистика и ресурсы сбрасываются синхронно при пересоздании популяции. Каждый кадр, если `running && !paused`, выполняется `speed` тактов:
 
 1. **moveCells** — случайное движение + хемотаксис
 2. **metabolize** — energyCost, питание из ресурсной сетки, смерть при E ≤ 0
@@ -51,7 +53,7 @@ src/
 - **Приоритет значений**: `DEFAULT_PARAMS` → localStorage → явные `options` вызова `createSimulation`. `loadStoredParams` вызывается **до** `spawnInitial`, поэтому стартовая популяция уже создаётся с сохранённой агрессией.
 - **Валидация seed**: допустим только целый seed `0..4294967295` (`0` — случайный, `1..4294967295` — детерминированный). Невалидное значение не применяется в модалке (поле возвращается к прежнему), игнорируется из localStorage и вызывает `RangeError` в `options`.
 - **UI** (`params-modal.ts`): кнопка «Стартовые параметры» в панели (disabled при `running`) открывает `<dialog>`. Изменение поля сразу пишет в `state.params[key]` и в localStorage; кнопка «Сброс» возвращает дефолты и чистит хранилище. Закрытие — крестик / клик по backdrop / Esc.
-- **Спавн**: `spawnInitial(cells, state.params, rng)` → `spawnCells(count, params.initial*Aggression, params, rng)`. Хардкод 0/50/85 заменён на `initialPeacefulAggression`/`initialProtectorAggression`/`initialAggressorAggression`. Start и Stop используют один путь: Start записывает введённые счётчики в `state.params.initial*Count`, Stop пересоздаёт популяцию с текущими `state.params`, не сбрасывая их. При пересоздании сначала подготавливается новый генератор (валидация seed), затем старая популяция удаляется старым генератором, после чего новый генератор присваивается и спавнится новая популяция; `state.activeSeed` хранит фактический seed запуска для будущего экспорта.
+- **Спавн**: `spawnInitial(cells, state.params, rng)` → `spawnCells(count, params.initial*Aggression, params, rng)`. Хардкод 0/50/85 заменён на `initialPeacefulAggression`/`initialProtectorAggression`/`initialAggressorAggression`. Start и Stop используют один путь: Start записывает введённые счётчики в `state.params.initial*Count`, Stop пересоздаёт популяцию с текущими `state.params`, не сбрасывая их. При пересоздании сначала подготавливается новый генератор (валидация seed), затем старая популяция удаляется старым генератором, после чего новый генератор присваивается и спавнится новая популяция; `state.activeSeed` хранит фактический seed запуска и сохраняется в снимке состояния.
 - **Лимит клеток** (`maxPopulation`, 9..9999): задаёт максимум числа клеток. Ёмкость хранилища = `max(maxCellCount, maxPopulation)`; в `applyPopulation()` (Start/Apply/Stop) хранилище пересоздаётся, если требуемая ёмкость изменилась, а `spawnCells`/`divideCells` не превышают выбранный лимит.
 
 ## Данные

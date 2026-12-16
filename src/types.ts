@@ -144,12 +144,29 @@ export interface SimParams {
   maxCellCount: number;
 }
 
+/** Поля истории статистики */
+export const STATS_FIELDS = [
+  "ticks",
+  "peaceful",
+  "protector",
+  "aggressor",
+  "avgAgg",
+] as const;
+
+/** Имя поля истории статистики */
+export type StatsField = (typeof STATS_FIELDS)[number];
+
+/** История статистики: последние MAX_LENGTH тактов */
+export type StatsHistory = Record<StatsField, number[]>;
+
 /** Рантайм-состояние симуляции, объединяет данные и флаги управления */
 export interface SimState {
   params: SimParams;
   cells: CellStore;
   /** Ресурсная сетка («пастбища») */
   resources: ResourceGrid;
+  /** История статистики текущего запуска */
+  stats: StatsHistory;
   /** Номер текущего такта */
   tick: number;
   /** Запущена ли симуляция */
@@ -158,12 +175,17 @@ export interface SimState {
   paused: boolean;
   /** Множитель скорости (тактов за кадр) */
   speed: number;
-  /** Флаг: при true движок сбросит статистику и ресурсы в начале такта */
-  resetRequested: boolean;
+  /** Версия популяции: увеличивается при пересоздании/загрузке */
+  populationVersion: number;
   /** Источник случайных чисел симуляции */
   rng: RandomSource;
-  /** Фактический seed текущего запуска (для будущего экспорта параметров) */
+  /** Фактический seed текущего запуска */
   activeSeed: number;
+}
+
+/** Ёмкость хранилища клеток: покрывает API-параметр и заданный лимит */
+export function effectiveCapacity(params: SimParams): number {
+  return Math.max(params.maxCellCount, params.maxPopulation);
 }
 
 /**
@@ -178,11 +200,9 @@ export function efficiency(aggression: number, p: SimParams): number {
 }
 
 /**
- * Заворачивает координату по тору:
- * выход за границу мира возвращает на противоположную сторону.
+ * Заворачивает координату по тору на любой сдвиг, в том числе
+ * превышающий размер мира или отрицательный.
  */
 export function wrap(worldSize: number, coord: number): number {
-  if (coord < 0) return coord + worldSize;
-  if (coord >= worldSize) return coord - worldSize;
-  return coord;
+  return ((coord % worldSize) + worldSize) % worldSize;
 }

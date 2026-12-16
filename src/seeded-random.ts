@@ -4,6 +4,7 @@ export interface RandomSource {
   next(): number;
   int(maxExclusive: number): number;
   normal(): number;
+  getState(): number;
 }
 
 /** Проверяет, что seed — целое число в допустимом диапазоне 0..4294967295 */
@@ -37,6 +38,17 @@ export function createRunRandom(seedParam: number): {
 }
 
 /**
+ * Восстанавливает mulberry32 из сохранённого 32-битного состояния
+ * без расхода случайных чисел.
+ */
+export function createSeededRandomFromState(state: number): RandomSource {
+  if (!isValidSeed(state)) {
+    throw new RangeError(`rng state must be an integer in 0..${MAX_SEED}`);
+  }
+  return createSeededRandom(state);
+}
+
+/**
  * Сидируемый генератор (mulberry32) с равномерным next/int
  * и нормальным normal() через преобразование Бокса–Мюллера.
  */
@@ -61,6 +73,10 @@ export function createSeededRandom(seed: number): RandomSource {
       while (u === 0) u = next();
       while (v === 0) v = next();
       return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+    },
+    /** Возвращает текущее внутреннее состояние ГПСЧ для снимка */
+    getState(): number {
+      return state >>> 0;
     },
   };
 }
