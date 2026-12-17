@@ -36,7 +36,7 @@ import {
 export { SnapshotError } from "./snapshot-codec";
 
 /** Версия формата снимка */
-export const SNAPSHOT_VERSION = 1;
+export const SNAPSHOT_VERSION = 2;
 
 /** Сериализованные клетки: capacity/count и массивы в base64 */
 interface SerializedCells {
@@ -46,7 +46,6 @@ interface SerializedCells {
   y: string;
   genes: string;
   energy: string;
-  age: string;
   alive: string;
   taxCooldown: string;
 }
@@ -100,9 +99,8 @@ export function serializeSnapshot(state: SimState): string {
       count: state.cells.count,
       x: encodeFloat64(state.cells.x),
       y: encodeFloat64(state.cells.y),
-      genes: encodeBytes(state.cells.genes),
+      genes: encodeUint32(state.cells.genes),
       energy: encodeFloat64(state.cells.energy),
-      age: encodeUint32(state.cells.age),
       alive: encodeBytes(state.cells.alive),
       taxCooldown: encodeUint16(state.cells.taxCooldown),
     },
@@ -258,9 +256,8 @@ function parseCells(value: unknown, params: SimParams): CellStore {
 
   const x = decodeFloat64(value.x, capacity, "cells.x");
   const y = decodeFloat64(value.y, capacity, "cells.y");
-  const genes = decodeBytes(value.genes, capacity * GENE_COUNT, "cells.genes");
+  const genes = decodeUint32(value.genes, capacity * GENE_COUNT, "cells.genes");
   const energy = decodeFloat64(value.energy, capacity, "cells.energy");
-  const age = decodeUint32(value.age, capacity, "cells.age");
   const alive = decodeBytes(value.alive, capacity, "cells.alive");
   const taxCooldown = decodeUint16(value.taxCooldown, capacity, "cells.taxCooldown");
 
@@ -277,11 +274,13 @@ function parseCells(value: unknown, params: SimParams): CellStore {
     if (!Number.isFinite(x[i]) || !Number.isFinite(y[i]) || !Number.isFinite(energy[i])) {
       throw new SnapshotError("Повреждён снимок: нечисловые данные клетки");
     }
-    for (let g = 0; g < GENE_COUNT; g++) {
-      const def = GENES[g];
-      const val = genes[i * GENE_COUNT + g];
-      if (val < def.min || val > def.max) {
-        throw new SnapshotError("Повреждён снимок: значение гена вне допустимых границ");
+    if (alive[i] === 1) {
+      for (let g = 0; g < GENE_COUNT; g++) {
+        const def = GENES[g];
+        const val = genes[i * GENE_COUNT + g];
+        if (val < def.min || val > def.max) {
+          throw new SnapshotError("Повреждён снимок: значение гена вне допустимых границ");
+        }
       }
     }
   }
@@ -294,7 +293,7 @@ function parseCells(value: unknown, params: SimParams): CellStore {
     }
   }
 
-  return { x, y, genes, energy, age, alive, taxCooldown, capacity, count };
+  return { x, y, genes, energy, alive, taxCooldown, capacity, count };
 }
 
 /** Декодирует ресурсную сетку и проверяет её размеры и значения */

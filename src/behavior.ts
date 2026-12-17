@@ -89,17 +89,16 @@ export function handleInteractions(
 
 /**
  * Деление клеток.
- * Клетка делится, если energy ≥ energyDiv и age ≥ minDivisionAge.
- * Энергия делится пополам. Каждый ген потомка = родительский + мутация
- * (нормальное распределение N(0, σ), обрезка в границы гена).
- * Новая клетка появляется в той же точке, возраст 0.
+ * Клетка делится, если energy ≥ её ген divisionThreshold.
+ * Доля потомка = divisionSplit / 100. Каждый ген потомка = родительский + мутация
+ * (N(0, σ)); σ обычного гена = baseSigma * (mutability родителя / 100),
+ * σ гена mutability фиксирована. Новая клетка появляется в той же точке.
  */
 export function divideCells(
   cells: CellStore,
   params: SimParams,
   rng: RandomSource,
 ): void {
-  const { energyDiv, minDivisionAge } = params;
   const limit = cells.count; // итерируем только тех, кто был до делений
   const cap = params.maxPopulation > 0
     ? Math.min(params.maxPopulation, cells.capacity)
@@ -107,17 +106,20 @@ export function divideCells(
 
   for (let i = 0; i < limit && cells.count < cap; i++) {
     if (!cells.alive[i]) continue;
-    if (cells.energy[i] < energyDiv) continue;
-    if (cells.age[i] < minDivisionAge) continue;
+    if (cells.energy[i] < gene(cells, i, "divisionThreshold")) continue;
 
     const idx = cells.count;
+    const parentEnergy = cells.energy[i];
+    const childShare = gene(cells, i, "divisionSplit") / 100;
+    const parentMutability = gene(cells, i, "mutability");
     cells.x[idx] = cells.x[i];
     cells.y[idx] = cells.y[i];
-    cells.energy[i] /= 2;
-    cells.energy[idx] = cells.energy[i];
-    cells.age[idx] = 0;
+    cells.energy[i] = parentEnergy * (1 - childShare);
+    cells.energy[idx] = parentEnergy * childShare;
     for (const def of GENES) {
-      const sigma = params[def.sigmaParam];
+      const sigma = "fixedSigma" in def
+        ? def.fixedSigma
+        : def.baseSigma * (parentMutability / 100);
       setGene(cells, idx, def.id, mutateGene(gene(cells, i, def.id), def, sigma, rng));
     }
     cells.taxCooldown[idx] = 0;

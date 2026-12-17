@@ -39,8 +39,6 @@ export const DEFAULT_PARAMS: SimParams = {
 
   // ─── Размножение ───
   energyDiv: 410,
-  minDivisionAge: 20,
-  aggressionSigma: 5,
 
   // ─── Взаимодействия ───
   taxRadius: 4,

@@ -1,6 +1,6 @@
 import type { CellStore, SimParams } from "./types";
 import type { RandomSource } from "./seeded-random";
-import { GENE_COUNT, setGene } from "./genes";
+import { GENE_COUNT, initGenes } from "./genes";
 
 /**
  * Создаёт пустое хранилище клеток.
@@ -11,9 +11,8 @@ export function createCellStore(capacity: number): CellStore {
   return {
     x: new Float64Array(capacity),
     y: new Float64Array(capacity),
-    genes: new Uint8Array(capacity * GENE_COUNT),
+    genes: new Uint32Array(capacity * GENE_COUNT),
     energy: new Float64Array(capacity),
-    age: new Uint32Array(capacity),
     alive: new Uint8Array(capacity),
     taxCooldown: new Uint16Array(capacity),
     capacity,
@@ -24,7 +23,7 @@ export function createCellStore(capacity: number): CellStore {
 /**
  * Добавляет count новых клеток с заданной агрессивностью.
  * Координаты случайные в пределах мира.
- * Энергия и возраст берутся из params.
+ * Энергия и гены берутся из params.
  */
 export function spawnCells(
   store: CellStore,
@@ -42,9 +41,8 @@ export function spawnCells(
     const idx = store.count;
     store.x[idx] = rng.next() * params.worldWidth;
     store.y[idx] = rng.next() * params.worldHeight;
-    setGene(store, idx, "aggression", aggression);
+    initGenes(store, idx, aggression, params);
     store.energy[idx] = params.initialEnergy;
-    store.age[idx] = 0;
     store.alive[idx] = 1;
     store.taxCooldown[idx] = 0;
     store.count++;
@@ -60,7 +58,6 @@ function copyLiveCell(store: CellStore, dst: number, src: number): void {
   store.y[dst] = store.y[src];
   store.genes.copyWithin(dst * GENE_COUNT, src * GENE_COUNT, (src + 1) * GENE_COUNT);
   store.energy[dst] = store.energy[src];
-  store.age[dst] = store.age[src];
   store.taxCooldown[dst] = store.taxCooldown[src];
   store.alive[dst] = 1;
 }

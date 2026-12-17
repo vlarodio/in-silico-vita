@@ -30,11 +30,9 @@ export interface CellStore {
    * Блок наследуемых генов: capacity * GENE_COUNT значений, cell-major.
    * Доступ — через gene()/setGene() из genes.ts.
    */
-  genes: Uint8Array;
+  genes: Uint32Array;
   /** Текущий запас энергии */
   energy: Float64Array;
-  /** Возраст в тактах */
-  age: Uint32Array;
   /** 1 — жива, 0 — мертва */
   alive: Uint8Array;
   /** Оставшиеся такты «простоя» от налога у мирных клеток (0 — активна) */
@@ -103,12 +101,8 @@ export interface SimParams {
   chemotaxisRadius: number;
 
   // ─── Размножение и мутация ───
-  /** Порог энергии для деления */
+  /** Стартовый порог энергии для деления (задаёт ген divisionThreshold новых клеток) */
   energyDiv: number;
-  /** Минимальный возраст для деления (в тактах) */
-  minDivisionAge: number;
-  /** Стандартное отклонение мутации гена агрессивности (в единицах 0..100) */
-  aggressionSigma: number;
 
   // ─── Взаимодействия ───
   /** Радиус сбора налога: мирная и защитник должны соприкоснуться */
