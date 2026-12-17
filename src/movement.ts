@@ -70,7 +70,9 @@ export function moveCells(
 
     // Если цель найдена — сместить случайный угол в её сторону
     if (tx !== null) {
-      angle = biasAngle(angle, cells.x[i], cells.y[i], tx, ty!);
+      angle = biasAngle(
+        angle, cells.x[i], cells.y[i], tx, ty!, worldWidth, worldHeight,
+      );
     }
 
     const dx = Math.cos(angle) * baseSpeed;
@@ -133,13 +135,13 @@ function findRichestResourceCell(
   const gy0 = Math.floor(y / cellH);
 
   let bestVal = -1;
+  let bestDist = Infinity;
   let bestGx = 0;
   let bestGy = 0;
 
   // Обход ресурсных ячеек в окне [−range..+range] с тороидальным wrap.
-  // Для каждой ячейки проверяется расстояние до её центра — если оно
-  // в пределах chemotaxisRadius и ресурс выше текущего максимума,
-  // запоминаем ячейку как лучшую.
+  // Для каждой ячейки проверяется расстояние до её центра: выбираем самую
+  // богатую ячейку в пределах chemotaxisRadius, а при равном ресурсе — ближайшую.
   for (let dy = -range; dy <= range; dy++) {
     for (let dx = -range; dx <= range; dx++) {
       // тороидальный wrap индексов ячеек
@@ -153,8 +155,12 @@ function findRichestResourceCell(
       const cellCy = (gy + 0.5) * cellH;
       const dist = toroidalDist(x, y, cellCx, cellCy, params.worldWidth, params.worldHeight);
 
-      if (dist <= params.chemotaxisRadius && val > bestVal) {
+      if (
+        dist <= params.chemotaxisRadius
+        && (val > bestVal || (val === bestVal && dist < bestDist))
+      ) {
         bestVal = val;
+        bestDist = dist;
         bestGx = gx;
         bestGy = gy;
       }
@@ -168,17 +174,26 @@ function findRichestResourceCell(
   };
 }
 
+/** Кратчайшая знаковая разница координат на торе: [−size/2, size/2) */
+function wrapSigned(delta: number, size: number): number {
+  return ((delta + size / 2) % size + size) % size - size / 2;
+}
+
 /**
  * Смешивает случайный угол с направлением на цель.
  * Берёт долю CHEMOTAXIS_BIAS от угла к цели, остальное — случайность.
- * Корректно обрабатывает переход через ±π.
+ * Корректно обрабатывает переход через ±π и через шов тора.
  */
 function biasAngle(
   randomAngle: number,
   x: number, y: number,
   tx: number, ty: number,
+  worldWidth: number,
+  worldHeight: number,
 ): number {
-  const targetAngle = Math.atan2(ty - y, tx - x);
+  const dx = wrapSigned(tx - x, worldWidth);
+  const dy = wrapSigned(ty - y, worldHeight);
+  const targetAngle = Math.atan2(dy, dx);
   let diff = targetAngle - randomAngle;
   // нормализация разницы в [−π, π]
   while (diff > Math.PI) diff -= 2 * Math.PI;
