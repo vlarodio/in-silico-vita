@@ -1,5 +1,5 @@
 import type { SimState } from "./types";
-import { moveCells } from "./movement";
+import { moveCells, createMovementWorkspace } from "./movement";
 import { metabolize } from "./metabolism";
 import { regen } from "./resources";
 import { handleInteractions, divideCells } from "./behavior";
@@ -15,13 +15,15 @@ export interface TickCycle {
  * Не зависит от DOM и отрисовки.
  */
 export function createTickCycle(state: SimState): TickCycle {
+  const workspace = createMovementWorkspace();
+
   return {
     step(): void {
       const { cells, resources, params, rng } = state;
-      moveCells(cells, resources, params, rng);
+      moveCells(cells, resources, params, rng, workspace);
       metabolize(cells, resources, params);
       regen(resources, params.resourceRegenRate, params.resourceK);
-      handleInteractions(cells, params);
+      handleInteractions(cells, params, workspace.grid);
       divideCells(cells, rng);
       applyInfections(cells, params, state.tick, rng);
       collectStats(state.stats, state);

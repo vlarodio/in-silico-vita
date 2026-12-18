@@ -1,7 +1,7 @@
 import { MAX_CELLS, type CellStore, type SimParams } from "./types";
 import type { RandomSource } from "./seeded-random";
 import { compactAlive, ensureCapacity, markDead } from "./cellstore";
-import { buildSpatialGrid, findNeighbors, toroidalDist } from "./grid";
+import { buildSpatialGrid, findNearestCell, type SpatialGrid } from "./grid";
 import { GENES, gene, setGene, type GeneDef } from "./genes";
 
 /**
@@ -21,60 +21,69 @@ import { GENES, gene, setGene, type GeneDef } from "./genes";
 export function handleInteractions(
   cells: CellStore,
   params: SimParams,
+  workspace?: SpatialGrid,
 ): void {
   const {
     attackRadius, taxRadius, taxRate, taxCooldown,
     killAggressorReward, killProtectorReward,
     peacefulMax, protectorMax,
-    worldWidth, worldHeight,
   } = params;
 
-  const grid = buildSpatialGrid(cells, params);
-  const cellSize = Math.max(attackRadius, taxRadius);
+  const grid = buildSpatialGrid(cells, params, workspace);
   const cooldown = Math.min(0xffff, Math.max(0, taxCooldown));
+  const alive = cells.alive;
+  const energy = cells.energy;
+  const taxCooldownArr = cells.taxCooldown;
+  const count = cells.count;
 
-  for (let i = 0; i < cells.count; i++) {
-    if (!cells.alive[i]) continue;
+  const isProtector = (idx: number): boolean => {
+    const a = gene(cells, idx, "aggression");
+    return a > peacefulMax && a <= protectorMax;
+  };
+  const isAggressor = (idx: number): boolean =>
+    gene(cells, idx, "aggression") > protectorMax;
+  const isNonAggressor = (idx: number): boolean =>
+    gene(cells, idx, "aggression") <= protectorMax;
+
+  for (let i = 0; i < count; i++) {
+    if (!alive[i]) continue;
     const agg = gene(cells, i, "aggression");
 
     if (agg <= peacefulMax) {
       // Мирная: в «простое» после налога — не платит
-      if (cells.taxCooldown[i] > 0) {
-        cells.taxCooldown[i]--;
+      if (taxCooldownArr[i] > 0) {
+        taxCooldownArr[i]--;
         continue;
       }
       // Мирная: платит налог ближайшему защитнику
-      const target = findNearest(
-        cells, grid, i, taxRadius, params, cellSize,
-        (a) => a > peacefulMax && a <= protectorMax,
+      const target = findNearestCell(
+        cells, grid, i, taxRadius, isProtector,
       );
       if (target !== -1) {
-        const tax = cells.energy[i] * taxRate / 100;
-        cells.energy[i] -= tax;
-        cells.energy[target] += tax;
-        cells.taxCooldown[i] = cooldown;
+        const tax = energy[i] * taxRate / 100;
+        energy[i] -= tax;
+        energy[target] += tax;
+        taxCooldownArr[i] = cooldown;
       }
     } else if (agg <= protectorMax) {
       // Защитник: атакует ближайшего агрессора (> protectorMax)
-      const target = findNearest(
-        cells, grid, i, attackRadius, params, cellSize,
-        (a) => a > protectorMax,
+      const target = findNearestCell(
+        cells, grid, i, attackRadius, isAggressor,
       );
       if (target !== -1) {
         resolveFight(cells, i, target, killProtectorReward, killAggressorReward);
       }
     } else {
       // Агрессор: атакует ближайшего мирного или защитника
-      const target = findNearest(
-        cells, grid, i, attackRadius, params, cellSize,
-        (a) => a <= protectorMax,
+      const target = findNearestCell(
+        cells, grid, i, attackRadius, isNonAggressor,
       );
       if (target !== -1) {
         const targetAgg = gene(cells, target, "aggression");
         if (targetAgg <= peacefulMax) {
           // Мирный — мгновенное убийство
-          const reward = cells.energy[target] * killAggressorReward / 100;
-          cells.energy[i] += reward;
+          const reward = energy[target] * killAggressorReward / 100;
+          energy[i] += reward;
           markDead(cells, target);
         } else {
           // Защитник — бой по энергии
@@ -126,41 +135,6 @@ export function divideCells(
     cells.alive[idx] = 1;
     cells.count++;
   }
-}
-
-/**
- * Возвращает индекс ближайшей клетки в радиусе, удовлетворяющей предикату.
- * Если подходящих нет — возвращает -1.
- */
-function findNearest(
-  cells: CellStore,
-  grid: Map<number, number[]>,
-  cellIdx: number,
-  radius: number,
-  params: SimParams,
-  cellSize: number,
-  predicate: (aggression: number) => boolean,
-): number {
-  const { worldWidth, worldHeight } = params;
-  const neighbors = findNeighbors(cells, grid, cellIdx, radius, params, cellSize);
-
-  let bestIdx = -1;
-  let bestDist = Infinity;
-
-  for (const ni of neighbors) {
-    if (!predicate(gene(cells, ni, "aggression"))) continue;
-    const d = toroidalDist(
-      cells.x[cellIdx], cells.y[cellIdx],
-      cells.x[ni], cells.y[ni],
-      worldWidth, worldHeight,
-    );
-    if (d < bestDist) {
-      bestDist = d;
-      bestIdx = ni;
-    }
-  }
-
-  return bestIdx;
 }
 
 /**
