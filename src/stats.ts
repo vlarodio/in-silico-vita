@@ -85,7 +85,7 @@ export function renderStats(
 ): void {
   const w = ctx.canvas.width;
   const h = ctx.canvas.height;
-  const pad = { top: 20, right: 10, bottom: 5, left: 5 };
+  const pad = { top: 8, right: 8, bottom: 8, left: 24 };
   const pw = w - pad.left - pad.right;
   const ph = h - pad.top - pad.bottom;
 
@@ -93,36 +93,63 @@ export function renderStats(
   ctx.fillRect(0, 0, w, h);
 
   const len = history.peaceful.length;
+
+  if (len >= 2) {
+    // Сетка
+    ctx.strokeStyle = "#333";
+    ctx.lineWidth = 0.5;
+    for (let i = 1; i < 4; i++) {
+      const y = pad.top + (i / 4) * ph;
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y);
+      ctx.lineTo(w - pad.right, y);
+      ctx.stroke();
+    }
+
+    let maxPop = 1;
+    for (let i = 0; i < len; i++) {
+      maxPop = Math.max(maxPop, history.peaceful[i], history.protector[i], history.aggressor[i]);
+    }
+
+    drawCurve(ctx, history.peaceful, len, maxPop, w, h, pad, "hsl(120, 70%, 50%)", 1.5);
+    drawCurve(ctx, history.protector, len, maxPop, w, h, pad, "hsl(240, 70%, 50%)", 1.5);
+    drawCurve(ctx, history.aggressor, len, maxPop, w, h, pad, "hsl(0, 70%, 50%)", 1.5);
+
+    // Средняя агрессия (шкала 0..100)
+    drawCurve(ctx, history.avgAgg, len, 100, w, h, pad, "#fff", 1);
+  }
+
+  // Левая ось с засечками 0%, 50%, 100% — рисуется всегда, засечки заходят на график
+  ctx.save();
+  ctx.strokeStyle = "#666";
+  ctx.lineWidth = 0.5;
+  ctx.beginPath();
+  ctx.moveTo(pad.left, pad.top);
+  ctx.lineTo(pad.left, h - pad.bottom);
+  for (const pct of [0, 50, 100]) {
+    const y = h - pad.bottom - (pct / 100) * ph;
+    ctx.moveTo(pad.left, y);
+    ctx.lineTo(pad.left + 5, y);
+  }
+  ctx.stroke();
+  ctx.fillStyle = "#999";
+  ctx.font = "9px monospace";
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  for (const pct of [0, 50, 100]) {
+    const y = h - pad.bottom - (pct / 100) * ph;
+    ctx.fillText(`${pct}%`, pad.left - 2, y);
+  }
+  ctx.restore();
+
   if (len < 2) {
-    drawLegend(ctx, 0, 0);
+    drawLegend(ctx, 0, 0, pad.left + 6);
     return;
   }
 
-  // Сетка
-  ctx.strokeStyle = "#333";
-  ctx.lineWidth = 0.5;
-  for (let i = 1; i < 4; i++) {
-    const y = pad.top + (i / 4) * ph;
-    ctx.beginPath();
-    ctx.moveTo(pad.left, y);
-    ctx.lineTo(w - pad.right, y);
-    ctx.stroke();
-  }
-
-  let maxPop = 1;
-  for (let i = 0; i < len; i++) {
-    maxPop = Math.max(maxPop, history.peaceful[i], history.protector[i], history.aggressor[i]);
-  }
-
-  drawCurve(ctx, history.peaceful, len, maxPop, w, h, pad, "hsl(120, 70%, 50%)", 1.5);
-  drawCurve(ctx, history.protector, len, maxPop, w, h, pad, "hsl(240, 70%, 50%)", 1.5);
-  drawCurve(ctx, history.aggressor, len, maxPop, w, h, pad, "hsl(0, 70%, 50%)", 1.5);
-
-  // Средняя агрессия (шкала 0..100)
-  drawCurve(ctx, history.avgAgg, len, 100, w, h, pad, "#fff", 1);
-
   drawLegend(ctx, history.avgAgg[len - 1],
-    history.peaceful[len - 1] + history.protector[len - 1] + history.aggressor[len - 1]);
+    history.peaceful[len - 1] + history.protector[len - 1] + history.aggressor[len - 1],
+    pad.left + 6);
 
   // Подсказка при наведении
   if (hoverX !== null && len > 0) {
@@ -160,8 +187,8 @@ function drawCurve(
 }
 
 /** Рисует легенду: цветные квадраты с подписями, средняя агрессия, общая численность */
-function drawLegend(ctx: CanvasRenderingContext2D, avgAgg: number, total: number): void {
-  const x = 10;
+function drawLegend(ctx: CanvasRenderingContext2D, avgAgg: number, total: number, left = 10): void {
+  const x = left;
   let y = 10;
 
   ctx.font = "10px monospace";
