@@ -17,6 +17,7 @@ export function startLoop(
   statsCanvas: HTMLCanvasElement,
   statsCtx: CanvasRenderingContext2D,
   onFrame: (counts: RoleCounts) => void,
+  onError: (err: unknown) => void,
 ): void {
   const cycle = createTickCycle(state);
   let resourceImg = createResourceImage(
@@ -49,10 +50,15 @@ export function startLoop(
   function tick() {
     let stepped = false;
     if (state.running && !state.paused) {
-      for (let s = 0; s < state.speed; s++) {
-        cycle.step();
+      try {
+        for (let s = 0; s < state.speed; s++) {
+          cycle.step();
+        }
+        stepped = true;
+      } catch (err) {
+        state.running = false;
+        onError(err);
       }
-      stepped = true;
     }
 
     if (

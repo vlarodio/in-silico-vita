@@ -22,7 +22,7 @@ export function createTickCycle(state: SimState): TickCycle {
       metabolize(cells, resources, params);
       regen(resources, params.resourceRegenRate, params.resourceK);
       handleInteractions(cells, params);
-      divideCells(cells, params, rng);
+      divideCells(cells, rng);
       applyInfections(cells, params, state.tick, rng);
       collectStats(state.stats, state);
       state.tick++;

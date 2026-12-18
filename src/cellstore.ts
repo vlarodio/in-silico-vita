@@ -1,11 +1,10 @@
-import type { CellStore, SimParams } from "./types";
+import { MAX_CELLS, capacityForCount, type CellStore, type SimParams } from "./types";
 import type { RandomSource } from "./seeded-random";
 import { GENE_COUNT, initGenes } from "./genes";
 
 /**
- * Создаёт пустое хранилище клеток.
- * Все типизированные массивы выделяются сразу на capacity элементов
- * и больше не переаллоцируются — это верхняя граница популяции.
+ * Создаёт пустое хранилище клеток с начальной вместимостью capacity.
+ * При заполнении вместимость растёт удвоением через ensureCapacity.
  */
 export function createCellStore(capacity: number): CellStore {
   return {
@@ -21,9 +20,47 @@ export function createCellStore(capacity: number): CellStore {
 }
 
 /**
- * Добавляет count новых клеток с заданной агрессивностью.
+ * Увеличивает вместимость хранилища до размера ≥ needed.
+ * Ёмкость растёт удвоением, но не выше MAX_CELLS; если needed > MAX_CELLS —
+ * бросает RangeError. Выделяет новые массивы и копирует данные, не меняя
+ * объект store; при ошибке выделения памяти store остаётся согласованным.
+ */
+export function ensureCapacity(store: CellStore, needed: number): void {
+  if (needed <= store.capacity) return;
+  if (needed > MAX_CELLS) {
+    throw new RangeError(`Превышен технический предел клеток (${MAX_CELLS})`);
+  }
+
+  const newCapacity = capacityForCount(store.capacity, needed);
+  const x = new Float64Array(newCapacity);
+  const y = new Float64Array(newCapacity);
+  const genes = new Uint32Array(newCapacity * GENE_COUNT);
+  const energy = new Float64Array(newCapacity);
+  const alive = new Uint8Array(newCapacity);
+  const taxCooldown = new Uint16Array(newCapacity);
+
+  x.set(store.x);
+  y.set(store.y);
+  genes.set(store.genes);
+  energy.set(store.energy);
+  alive.set(store.alive);
+  taxCooldown.set(store.taxCooldown);
+
+  store.x = x;
+  store.y = y;
+  store.genes = genes;
+  store.energy = energy;
+  store.alive = alive;
+  store.taxCooldown = taxCooldown;
+  store.capacity = newCapacity;
+}
+
+/**
+ * Добавляет до count новых клеток с заданной агрессивностью.
  * Координаты случайные в пределах мира.
  * Энергия и гены берутся из params.
+ * При заполнении вместимость растёт удвоением; выше MAX_CELLS не добавляет.
+ * Возвращает фактически добавленное число клеток.
  */
 export function spawnCells(
   store: CellStore,
@@ -31,13 +68,13 @@ export function spawnCells(
   aggression: number,
   params: SimParams,
   rng: RandomSource,
-): void {
-  let free = store.capacity - store.count;
-  if (params.maxPopulation > 0) {
-    free = Math.min(free, params.maxPopulation - store.count);
-  }
-  const limit = Math.max(0, Math.min(count, free));
-  for (let i = 0; i < limit; i++) {
+): number {
+  const requested = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
+  const canAdd = Math.max(0, Math.min(requested, MAX_CELLS - store.count));
+  if (canAdd === 0) return 0;
+
+  ensureCapacity(store, store.count + canAdd);
+  for (let i = 0; i < canAdd; i++) {
     const idx = store.count;
     store.x[idx] = rng.next() * params.worldWidth;
     store.y[idx] = rng.next() * params.worldHeight;
@@ -47,6 +84,7 @@ export function spawnCells(
     store.taxCooldown[idx] = 0;
     store.count++;
   }
+  return canAdd;
 }
 
 /**
@@ -102,39 +140,4 @@ export function compactAlive(store: CellStore): void {
     markDead(store, i);
   }
   store.count = write;
-}
-
-/**
- * Убивает n случайных живых клеток.
- * Каждая жертва выбирается независимо (random из текущего count),
- * возможны повторные попадания в одну и ту же клетку.
- */
-export function killRandomCells(
-  store: CellStore,
-  n: number,
-  rng: RandomSource,
-): void {
-  for (let i = 0; i < n && store.count > 0; i++) {
-    const idx = rng.int(store.count);
-    killCell(store, idx);
-  }
-}
-
-/**
- * Приводит количество живых клеток к target.
- * Новые клетки создаются с нулевой агрессивностью.
- */
-export function setCellCount(
-  store: CellStore,
-  target: number,
-  params: SimParams,
-  rng: RandomSource,
-): void {
-  target = Math.max(0, Math.min(target, store.capacity));
-  if (target === store.count) return;
-  if (target > store.count) {
-    spawnCells(store, target - store.count, 0, params, rng);
-  } else {
-    killRandomCells(store, store.count - target, rng);
-  }
 }

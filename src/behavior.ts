@@ -1,6 +1,6 @@
-import type { CellStore, SimParams } from "./types";
+import { MAX_CELLS, type CellStore, type SimParams } from "./types";
 import type { RandomSource } from "./seeded-random";
-import { compactAlive, markDead } from "./cellstore";
+import { compactAlive, ensureCapacity, markDead } from "./cellstore";
 import { buildSpatialGrid, findNeighbors, toroidalDist } from "./grid";
 import { GENES, gene, setGene, type GeneDef } from "./genes";
 
@@ -93,21 +93,21 @@ export function handleInteractions(
  * Доля потомка = divisionSplit / 100. Каждый ген потомка = родительский + мутация
  * (N(0, σ)); σ обычного гена = baseSigma * (mutability родителя / 100),
  * σ гена mutability фиксирована. Новая клетка появляется в той же точке.
+ * Вместимость растёт удвоением; при достижении MAX_CELLS деление прекращается.
  */
 export function divideCells(
   cells: CellStore,
-  params: SimParams,
   rng: RandomSource,
 ): void {
   const limit = cells.count; // итерируем только тех, кто был до делений
-  const cap = params.maxPopulation > 0
-    ? Math.min(params.maxPopulation, cells.capacity)
-    : cells.capacity;
+  if (cells.count >= MAX_CELLS) return;
 
-  for (let i = 0; i < limit && cells.count < cap; i++) {
+  for (let i = 0; i < limit; i++) {
     if (!cells.alive[i]) continue;
+    if (cells.count >= MAX_CELLS) break;
     if (cells.energy[i] < gene(cells, i, "divisionThreshold")) continue;
 
+    ensureCapacity(cells, cells.count + 1);
     const idx = cells.count;
     const parentEnergy = cells.energy[i];
     const childShare = gene(cells, i, "divisionSplit") / 100;

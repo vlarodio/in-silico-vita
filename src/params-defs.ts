@@ -250,17 +250,6 @@ const RAW_DEFS = [
     max: MAX_SEED,
     step: 1,
   },
-
-  // ─── Лимит клеток ───
-  {
-    key: "maxPopulation",
-    group: "Лимит клеток",
-    label: "Общий лимит",
-    desc: "Максимальное число клеток в симуляции (9..9999). Применяется при следующем запуске.",
-    min: 9,
-    max: 9999,
-    step: 1,
-  },
 ] as const satisfies readonly RawParamDef[];
 
 /** Ключи всех редактируемых параметров */

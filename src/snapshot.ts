@@ -1,10 +1,12 @@
 /**
  * Снимок состояния симуляции: сериализация в JSON, строгая проверка
- * и атомарное применение. Формат версионируется через SNAPSHOT_VERSION.
+ * и атомарное применение. Формат без версии; сохраняются только занятые слоты.
  */
 import {
+  MAX_CELLS,
   STATS_FIELDS,
-  effectiveCapacity,
+  capacityForCount,
+  normalizeInitialCapacity,
   type CellStore,
   type ResourceGrid,
   type SimParams,
@@ -14,6 +16,7 @@ import {
 import { DEFAULT_PARAMS } from "./params";
 import { PARAM_DEFS } from "./params-defs";
 import { GENES, GENE_COUNT } from "./genes";
+import { createCellStore } from "./cellstore";
 import { MAX_SEED, createSeededRandomFromState, isValidSeed } from "./seeded-random";
 import {
   STATS_MAX_LENGTH,
@@ -35,12 +38,8 @@ import {
 
 export { SnapshotError } from "./snapshot-codec";
 
-/** Версия формата снимка */
-export const SNAPSHOT_VERSION = 2;
-
-/** Сериализованные клетки: capacity/count и массивы в base64 */
+/** Сериализованные клетки: count и массивы занятых слотов в base64 */
 interface SerializedCells {
-  capacity: number;
   count: number;
   x: string;
   y: string;
@@ -59,7 +58,6 @@ interface SerializedResources {
 
 /** JSON-структура снимка состояния */
 interface SerializedSnapshot {
-  version: number;
   activeSeed: number;
   tick: number;
   speed: number;
@@ -87,22 +85,21 @@ export interface SnapshotData {
  * Не изменяет состояние и не расходует случайные числа.
  */
 export function serializeSnapshot(state: SimState): string {
+  const count = state.cells.count;
   const snapshot: SerializedSnapshot = {
-    version: SNAPSHOT_VERSION,
     activeSeed: state.activeSeed,
     tick: state.tick,
     speed: state.speed,
     params: { ...state.params },
     rngState: state.rng.getState(),
     cells: {
-      capacity: state.cells.capacity,
-      count: state.cells.count,
-      x: encodeFloat64(state.cells.x),
-      y: encodeFloat64(state.cells.y),
-      genes: encodeUint32(state.cells.genes),
-      energy: encodeFloat64(state.cells.energy),
-      alive: encodeBytes(state.cells.alive),
-      taxCooldown: encodeUint16(state.cells.taxCooldown),
+      count,
+      x: encodeFloat64(state.cells.x.subarray(0, count)),
+      y: encodeFloat64(state.cells.y.subarray(0, count)),
+      genes: encodeUint32(state.cells.genes.subarray(0, count * GENE_COUNT)),
+      energy: encodeFloat64(state.cells.energy.subarray(0, count)),
+      alive: encodeBytes(state.cells.alive.subarray(0, count)),
+      taxCooldown: encodeUint16(state.cells.taxCooldown.subarray(0, count)),
     },
     resources: {
       width: state.resources.width,
@@ -128,9 +125,6 @@ export function parseSnapshot(text: string): SnapshotData {
   if (!isRecord(raw)) {
     throw new SnapshotError("Файл не является снимком симуляции");
   }
-  if (raw.version !== SNAPSHOT_VERSION) {
-    throw new SnapshotError("Неподдерживаемая версия снимка");
-  }
 
   const activeSeed = requireInt(raw.activeSeed, "activeSeed", 1, MAX_SEED);
   const tick = requireInt(raw.tick, "tick", 0);
@@ -139,7 +133,7 @@ export function parseSnapshot(text: string): SnapshotData {
   const params = parseParams(raw.params);
   const cells = parseCells(raw.cells, params);
   const resources = parseResources(raw.resources, params);
-  const stats = parseStats(raw.stats, tick, params.maxPopulation);
+  const stats = parseStats(raw.stats, tick);
   validateLatestStats(stats, cells, params);
 
   return { activeSeed, tick, speed, params, rngState, cells, resources, stats };
@@ -215,7 +209,11 @@ function parseParams(value: unknown): SimParams {
     "params.initialAggressorCount",
     0,
   );
-  params.maxCellCount = requireInt(params.maxCellCount, "params.maxCellCount", 0);
+  try {
+    params.initialCapacity = normalizeInitialCapacity(params.initialCapacity);
+  } catch {
+    throw new SnapshotError("Повреждён снимок: недопустимое значение params.initialCapacity");
+  }
 
   for (const def of PARAM_DEFS) {
     const v = params[def.key];
@@ -234,57 +232,38 @@ function parseParams(value: unknown): SimParams {
 }
 
 /**
- * Декодирует клетки и проверяет размеры, флаги alive, гены, координаты
- * и энергию активных клеток.
+ * Декодирует занятые клетки и проверяет флаги alive, гены, координаты
+ * и энергию. Вместимость хранилища восстанавливается удвоением от
+ * initialCapacity до размера ≥ count.
  */
 function parseCells(value: unknown, params: SimParams): CellStore {
   if (!isRecord(value)) {
     throw new SnapshotError("Повреждён снимок: отсутствуют данные клеток");
   }
 
-  const capacity = requireInt(value.capacity, "cells.capacity", 0);
-  if (capacity !== effectiveCapacity(params)) {
-    throw new SnapshotError("Повреждён снимок: ёмкость клеток не соответствует параметрам");
-  }
-  const count = requireInt(value.count, "cells.count", 0);
-  if (count > capacity) {
-    throw new SnapshotError("Повреждён снимок: число клеток превышает ёмкость");
-  }
-  if (params.maxPopulation > 0 && count > params.maxPopulation) {
-    throw new SnapshotError("Повреждён снимок: число клеток превышает лимит популяции");
-  }
+  const count = requireInt(value.count, "cells.count", 0, MAX_CELLS);
 
-  const x = decodeFloat64(value.x, capacity, "cells.x");
-  const y = decodeFloat64(value.y, capacity, "cells.y");
-  const genes = decodeUint32(value.genes, capacity * GENE_COUNT, "cells.genes");
-  const energy = decodeFloat64(value.energy, capacity, "cells.energy");
-  const alive = decodeBytes(value.alive, capacity, "cells.alive");
-  const taxCooldown = decodeUint16(value.taxCooldown, capacity, "cells.taxCooldown");
+  const x = decodeFloat64(value.x, count, "cells.x");
+  const y = decodeFloat64(value.y, count, "cells.y");
+  const genes = decodeUint32(value.genes, count * GENE_COUNT, "cells.genes");
+  const energy = decodeFloat64(value.energy, count, "cells.energy");
+  const alive = decodeBytes(value.alive, count, "cells.alive");
+  const taxCooldown = decodeUint16(value.taxCooldown, count, "cells.taxCooldown");
 
-  for (let i = 0; i < capacity; i++) {
-    if (alive[i] !== 0 && alive[i] !== 1) {
-      throw new SnapshotError("Повреждён снимок: недопустимый флаг alive");
-    }
-    if (i < count && alive[i] !== 1) {
+  for (let i = 0; i < count; i++) {
+    if (alive[i] !== 1) {
       throw new SnapshotError("Повреждён снимок: активный слот клетки помечен мёртвым");
-    }
-    if (i >= count && alive[i] !== 0) {
-      throw new SnapshotError("Повреждён снимок: неактивный слот клетки помечен живым");
     }
     if (!Number.isFinite(x[i]) || !Number.isFinite(y[i]) || !Number.isFinite(energy[i])) {
       throw new SnapshotError("Повреждён снимок: нечисловые данные клетки");
     }
-    if (alive[i] === 1) {
-      for (let g = 0; g < GENE_COUNT; g++) {
-        const def = GENES[g];
-        const val = genes[i * GENE_COUNT + g];
-        if (val < def.min || val > def.max) {
-          throw new SnapshotError("Повреждён снимок: значение гена вне допустимых границ");
-        }
+    for (let g = 0; g < GENE_COUNT; g++) {
+      const def = GENES[g];
+      const val = genes[i * GENE_COUNT + g];
+      if (val < def.min || val > def.max) {
+        throw new SnapshotError("Повреждён снимок: значение гена вне допустимых границ");
       }
     }
-  }
-  for (let i = 0; i < count; i++) {
     if (x[i] < 0 || x[i] >= params.worldWidth || y[i] < 0 || y[i] >= params.worldHeight) {
       throw new SnapshotError("Повреждён снимок: координаты клетки вне мира");
     }
@@ -293,7 +272,16 @@ function parseCells(value: unknown, params: SimParams): CellStore {
     }
   }
 
-  return { x, y, genes, energy, alive, taxCooldown, capacity, count };
+  const capacity = capacityForCount(params.initialCapacity, count);
+  const store = createCellStore(capacity);
+  store.x.set(x);
+  store.y.set(y);
+  store.genes.set(genes);
+  store.energy.set(energy);
+  store.alive.set(alive);
+  store.taxCooldown.set(taxCooldown);
+  store.count = count;
+  return store;
 }
 
 /** Декодирует ресурсную сетку и проверяет её размеры и значения */
@@ -319,10 +307,10 @@ function parseResources(value: unknown, params: SimParams): ResourceGrid {
 }
 
 /**
- * Проверяет историю статистики: длины, непрерывность тиков, лимит популяции
- * и диапазоны avgAgg; возвращает новую историю.
+ * Проверяет историю статистики: длины, непрерывность тиков, технический предел
+ * клеток и диапазоны avgAgg; возвращает новую историю.
  */
-function parseStats(value: unknown, tick: number, maxPopulation: number): StatsHistory {
+function parseStats(value: unknown, tick: number): StatsHistory {
   if (!isRecord(value)) {
     throw new SnapshotError("Повреждён снимок: отсутствуют данные статистики");
   }
@@ -362,8 +350,8 @@ function parseStats(value: unknown, tick: number, maxPopulation: number): StatsH
     const peaceful = requireInt(arrays.peaceful[i], `stats.peaceful[${i}]`, 0);
     const protector = requireInt(arrays.protector[i], `stats.protector[${i}]`, 0);
     const aggressor = requireInt(arrays.aggressor[i], `stats.aggressor[${i}]`, 0);
-    if (peaceful + protector + aggressor > maxPopulation) {
-      throw new SnapshotError("Повреждён снимок: статистика превышает лимит популяции");
+    if (peaceful + protector + aggressor > MAX_CELLS) {
+      throw new SnapshotError("Повреждён снимок: статистика превышает технический предел клеток");
     }
     const avgAgg = requireFinite(arrays.avgAgg[i], `stats.avgAgg[${i}]`);
     if (avgAgg < 0 || avgAgg > 100) {

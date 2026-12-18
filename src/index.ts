@@ -1,7 +1,12 @@
-import { effectiveCapacity, type SimState, type SimParams } from "./types";
+import {
+  normalizeInitialCapacity,
+  type CellStore,
+  type SimState,
+  type SimParams,
+} from "./types";
 import type { RandomSource } from "./seeded-random";
 import { DEFAULT_PARAMS } from "./params";
-import { createCellStore, spawnCells, killRandomCells } from "./cellstore";
+import { createCellStore, spawnCells } from "./cellstore";
 import { createResourceGrid } from "./resources";
 import { startLoop } from "./engine";
 import { createControls } from "./ui";
@@ -29,7 +34,15 @@ export function createSimulation(
   params.attackRadius = Math.max(1, params.attackRadius);
   params.taxRadius = Math.max(1, params.taxRadius);
   params.resourceK = Math.max(1, params.resourceK);
-  const cells = createCellStore(effectiveCapacity(params));
+  params.initialCapacity = normalizeInitialCapacity(params.initialCapacity);
+  let cells: CellStore;
+  let startupError: unknown = null;
+  try {
+    cells = createCellStore(params.initialCapacity);
+  } catch (err) {
+    startupError = err;
+    cells = createCellStore(1);
+  }
   const resources = createResourceGrid(
     params.resourceGridWidth,
     params.resourceGridHeight,
@@ -50,8 +63,6 @@ export function createSimulation(
     rng,
     activeSeed,
   };
-
-  spawnInitial(cells, params, rng);
 
   const canvas = document.createElement("canvas");
   canvas.width = params.worldWidth;
@@ -83,19 +94,19 @@ export function createSimulation(
   // Пересоздаёт популяцию, синхронно сбрасывает статистику и ресурсы,
   // а populationVersion сообщает движку о необходимости обновить счётчики
   const applyPopulation = () => {
+    state.params.initialCapacity = normalizeInitialCapacity(state.params.initialCapacity);
     const next = createRunRandom(state.params.seed);
-    const cap = effectiveCapacity(state.params);
-    if (state.cells.capacity !== cap) {
-      state.cells = createCellStore(cap);
-    }
-    const cells = state.cells;
-    killRandomCells(cells, cells.count, state.rng);
+    state.cells = createCellStore(state.params.initialCapacity);
     state.rng = next.rng;
     state.activeSeed = next.activeSeed;
-    spawnInitial(cells, state.params, state.rng);
+    spawnInitial(state.cells, state.params, state.rng);
     clearStatsHistory(state.stats);
     state.resources.data.fill(state.params.resourceK);
     state.populationVersion++;
+  };
+
+  let reportError = (err: unknown, fallback: string) => {
+    console.error(fallback, err);
   };
 
   const controls = createControls(
@@ -108,15 +119,24 @@ export function createSimulation(
       state.running = false;
       state.paused = false;
       state.tick = 0;
-      applyPopulation();
-      state.running = true;
+      try {
+        applyPopulation();
+        state.running = true;
+      } catch (err) {
+        state.running = false;
+        reportError(err, "Не удалось запустить симуляцию");
+      }
     },
     () => {
       // Stop: пересоздаёт популяцию с текущими параметрами
       state.running = false;
       state.paused = false;
       state.tick = 0;
-      applyPopulation();
+      try {
+        applyPopulation();
+      } catch (err) {
+        reportError(err, "Не удалось пересоздать популяцию");
+      }
     },
     () => modal.open(),
     () => {
@@ -126,9 +146,21 @@ export function createSimulation(
       syncStatsWidth();
     },
   );
+  reportError = (err, fallback) => controls.showError(err, fallback);
+
+  if (startupError !== null) {
+    reportError(startupError, "Не удалось создать хранилище клеток");
+  } else {
+    try {
+      spawnInitial(state.cells, state.params, state.rng);
+    } catch (err) {
+      reportError(err, "Не удалось создать начальную популяцию");
+    }
+  }
 
   startLoop(state, ctx, statsCanvas, statsCtx,
-    (counts) => controls.updateLiveCounts(counts));
+    (counts) => controls.updateLiveCounts(counts),
+    (err) => controls.showError(err, "Не удалось выполнить такт симуляции"));
 
   return state;
 }

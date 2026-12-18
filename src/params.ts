@@ -58,9 +58,6 @@ export const DEFAULT_PARAMS: SimParams = {
   // ─── Случайность ───
   seed: 0,
 
-  // ─── Лимит клеток ───
-  maxPopulation: 3000,
-
   // ─── Хранилище ───
-  maxCellCount: 3000,
+  initialCapacity: 2048,
 };

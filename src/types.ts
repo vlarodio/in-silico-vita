@@ -10,18 +10,47 @@ export interface ResourceGrid {
   height: number;
 }
 
+/** Технический предел числа клеток: 2^20 (1 048 576) */
+export const MAX_CELLS = 2 ** 20;
+
+/**
+ * Проверяет и нормализует начальную вместимость хранилища:
+ * только целое число от 1 до MAX_CELLS; не степень двойки округляется
+ * вверх до ближайшей степени двойки.
+ */
+export function normalizeInitialCapacity(value: number): number {
+  if (!Number.isInteger(value) || value < 1 || value > MAX_CELLS) {
+    throw new RangeError(
+      `initialCapacity должно быть целым числом от 1 до ${MAX_CELLS}`,
+    );
+  }
+  return capacityForCount(1, value);
+}
+
+/**
+ * Возвращает вместимость не меньше count, вырастая удвоением от baseCapacity.
+ * baseCapacity должна быть степенью двойки (начальная вместимость или
+ * текущая capacity хранилища); неположительное значение заменяется на 1.
+ */
+export function capacityForCount(baseCapacity: number, count: number): number {
+  let capacity = baseCapacity > 0 ? baseCapacity : 1;
+  while (capacity < count) capacity *= 2;
+  return capacity;
+}
+
 /**
  * Плоское хранилище данных всех клеток.
  *
- * Все массивы выделяются сразу фиксированной длины capacity — это
- * максимальное число клеток, которое может существовать одновременно.
+ * Массивы имеют длину capacity — текущую вместимость хранилища. Она растёт
+ * удвоением при заполнении (до MAX_CELLS); объект CellStore при этом
+ * сохраняется, но ссылки на отдельные массивы могут устареть после роста.
  * Реальная популяция — count штук, они занимают первые count слотов.
  * При немедленном удалении killCell последняя живая клетка переносится
  * на место убитой (swap-with-last), count уменьшается на 1.
  * В фазе взаимодействий удаление отложенное: клетка помечается alive = 0
  * и удаляется из активного диапазона через compactAlive после обхода.
  * При делении новая клетка добавляется в конец активного диапазона (индекс count).
- * Если достигнут предел capacity или maxPopulation — деление не происходит.
+ * Если достигнут технический предел MAX_CELLS — деление не происходит.
  */
 export interface CellStore {
   x: Float64Array;
@@ -131,11 +160,8 @@ export interface SimParams {
   /** Целый seed 0..4294967295: 0 — случайный на запуск, 1..4294967295 — детерминированный */
   seed: number;
 
-  /** Общий лимит числа клеток (9..9999, дефолт 3000); хранилище выделяется под него при старте */
-  maxPopulation: number;
-
-  /** Размер выделенных массивов (максимальная ёмкость хранилища) */
-  maxCellCount: number;
+  /** Начальная вместимость хранилища клеток (степень двойки, 1..MAX_CELLS, дефолт 2048) */
+  initialCapacity: number;
 }
 
 /** Поля истории статистики */
@@ -175,11 +201,6 @@ export interface SimState {
   rng: RandomSource;
   /** Фактический seed текущего запуска */
   activeSeed: number;
-}
-
-/** Ёмкость хранилища клеток: покрывает API-параметр и заданный лимит */
-export function effectiveCapacity(params: SimParams): number {
-  return Math.max(params.maxCellCount, params.maxPopulation);
 }
 
 /**

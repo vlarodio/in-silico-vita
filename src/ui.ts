@@ -1,4 +1,4 @@
-import type { SimState } from "./types";
+import { MAX_CELLS, type SimState } from "./types";
 import { applySnapshot, parseSnapshot, serializeSnapshot } from "./snapshot";
 import { countRoles, type RoleCounts } from "./stats";
 
@@ -36,9 +36,10 @@ const MESSAGE_STYLE = `
   color: #f66;
 `;
 
-/** Объект управления UI: метод updateLiveCounts дёргается движком каждый кадр */
+/** Объект управления UI: методы обновления и показа ошибок вызываются движком */
 export interface Controls {
   updateLiveCounts(counts: RoleCounts): void;
+  showError(err: unknown, fallback: string): void;
 }
 
 /**
@@ -118,23 +119,48 @@ export function createControls(
   messageEl.setAttribute("role", "status");
   panel.appendChild(messageEl);
 
+  let errorText: string | null = null;
+  let limitReached = false;
+  let shownText: string | null = null;
+  let shownColor = "";
+  const LIMIT_MESSAGE =
+    `Достигнут технический предел ${MAX_CELLS.toLocaleString("ru-RU")} клеток — деление остановлено`;
+
+  const setMessage = (text: string, color: string) => {
+    if (text === shownText && color === shownColor) return;
+    shownText = text;
+    shownColor = color;
+    messageEl.textContent = text;
+    messageEl.style.color = color;
+  };
+
+  /** Перерисовывает сообщение: ошибка важнее предупреждения о пределе */
+  const renderMessage = () => {
+    if (errorText !== null) {
+      setMessage(errorText, "#f66");
+    } else if (limitReached) {
+      setMessage(LIMIT_MESSAGE, "#fa0");
+    } else {
+      setMessage("", "#f66");
+    }
+  };
+
   /** Показывает текст ошибки в панели или запасное сообщение */
   const showError = (err: unknown, fallback: string) => {
-    messageEl.textContent = err instanceof Error ? err.message : fallback;
+    const message = err instanceof Error ? err.message : "";
+    errorText = message !== "" ? message : fallback;
+    renderMessage();
+  };
+
+  /** Сбрасывает показанную ошибку (предупреждение о пределе остаётся) */
+  const clearError = () => {
+    errorText = null;
+    renderMessage();
   };
 
   container.appendChild(panel);
 
   // --- handlers ---
-
-  // Верхняя граница счётчиков следует за лимитом клеток (maxPopulation)
-  const syncCountMax = () => {
-    const max = String(state.params.maxPopulation);
-    peacefulInput.max = max;
-    protectorInput.max = max;
-    aggressorInput.max = max;
-  };
-  syncCountMax();
 
   /** Синхронизирует доступность кнопок и полей с running/paused */
   const syncControls = () => {
@@ -176,6 +202,8 @@ export function createControls(
     if (active !== wasActive || state.paused !== wasPaused) {
       syncControls();
     }
+    limitReached = state.cells.count >= MAX_CELLS;
+    renderMessage();
 
     if (active) {
       lastPeaceful = setLiveValue(peacefulInput, counts.peaceful, lastPeaceful);
@@ -196,7 +224,6 @@ export function createControls(
 
   /** Синхронизирует поля и кнопки после загрузки снимка */
   const refreshAfterLoad = () => {
-    syncCountMax();
     wasActive = false;
     wasPaused = false;
     lastPeaceful = lastProtector = lastAggressor = -1;
@@ -205,10 +232,10 @@ export function createControls(
   };
 
   startStopBtn.onclick = () => {
+    clearError();
     if (state.running) {
       onStop();
     } else {
-      syncCountMax();
       onStart(...readCounts());
     }
     syncControls();
@@ -221,7 +248,7 @@ export function createControls(
   };
 
   applyBtn.onclick = () => {
-    syncCountMax();
+    clearError();
     onStart(...readCounts());
     // Apply подготавливает клетки но не запускает
     state.running = false;
@@ -233,7 +260,7 @@ export function createControls(
 
   saveBtn.onclick = () => {
     if (!(state.running && state.paused)) return;
-    messageEl.textContent = "";
+    clearError();
     try {
       const text = serializeSnapshot(state);
       const filename = `in-silico-vita-${state.activeSeed}-tick-${state.tick}.json`;
@@ -245,7 +272,7 @@ export function createControls(
 
   loadBtn.onclick = () => {
     if (state.running) return;
-    messageEl.textContent = "";
+    clearError();
     fileInput.value = "";
     fileInput.click();
   };
@@ -262,7 +289,7 @@ export function createControls(
     const file = fileInput.files?.[0];
     if (!file) return;
 
-    messageEl.textContent = "";
+    clearError();
     try {
       assertCanLoad();
       const text = await file.text();
@@ -278,7 +305,7 @@ export function createControls(
     }
   };
 
-  return { updateLiveCounts };
+  return { updateLiveCounts, showError };
 }
 
 /** Скачивает текст как файл через Blob и временную ссылку */
@@ -330,7 +357,6 @@ function initInput(value: number): HTMLInputElement {
   const input = document.createElement("input");
   input.type = "number";
   input.min = "0";
-  input.max = "3000";
   input.value = String(value);
   input.setAttribute("style", INPUT_STYLE);
   return input;
