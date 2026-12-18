@@ -84,7 +84,8 @@ export function createSimulation(
 
   // Синхронизация ширины stats-канваса с отображаемой шириной основного
   const syncStatsWidth = () => {
-    statsCanvas.width = Math.floor(canvas.getBoundingClientRect().width);
+    const w = Math.floor(canvas.getBoundingClientRect().width);
+    if (statsCanvas.width !== w) statsCanvas.width = w;
   };
   syncStatsWidth();
   new ResizeObserver(syncStatsWidth).observe(canvas);

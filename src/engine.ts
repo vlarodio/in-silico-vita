@@ -36,6 +36,10 @@ export function startLoop(
   let counts: RoleCounts = countRoles(countedCells, state.params);
 
   let hoverX: number | null = null;
+  // Отрисовка выполняется только при изменениях (первый кадр — тоже)
+  let dirty = true;
+  let drawnHoverX: number | null = null;
+  let drawnStatsWidth = -1;
 
   statsCanvas.addEventListener("mousemove", (e) => {
     const rect = statsCanvas.getBoundingClientRect();
@@ -58,6 +62,7 @@ export function startLoop(
       } catch (err) {
         state.running = false;
         onError(err);
+        dirty = true;
       }
     }
 
@@ -68,6 +73,7 @@ export function startLoop(
     ) {
       countedCells = state.cells;
       countedVersion = state.populationVersion;
+      dirty = true;
       // После такта берём готовый срез статистики, иначе считаем по клеткам
       const len = state.stats.peaceful.length;
       if (stepped && len > 0) {
@@ -95,11 +101,21 @@ export function startLoop(
         resourceWorldWidth,
         resourceWorldHeight,
       );
+      dirty = true;
     }
 
-    onFrame(counts);
-    render(ctx, state, resourceImg);
-    renderStats(statsCtx, state.stats, hoverX);
+    if (hoverX !== drawnHoverX || statsCanvas.width !== drawnStatsWidth) {
+      dirty = true;
+    }
+
+    if (dirty) {
+      onFrame(counts);
+      render(ctx, state, resourceImg);
+      renderStats(statsCtx, state.stats, hoverX);
+      drawnHoverX = hoverX;
+      drawnStatsWidth = statsCanvas.width;
+      dirty = false;
+    }
     requestAnimationFrame(tick);
   }
   tick();
